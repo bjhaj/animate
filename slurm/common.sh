@@ -9,16 +9,28 @@ if [[ ! -f "$REPO/pyproject.toml" ]]; then
   echo "run/submit from the animate repo root (got REPO=$REPO)" >&2
   exit 1
 fi
+# Everything lives under /scratch/$USER/animate: code (repo/), tools, conda envs, caches, data.
+# Nothing big goes to $HOME (small quota). Scratch purges files untouched for 90 days; the code is
+# on GitHub and envs/tools are rebuildable with setup_env.sh.
 export ANIMATE_ROOT="${ANIMATE_ROOT:-/scratch/$USER/animate}"
-export ANIMATE_TOOLS="${ANIMATE_TOOLS:-$HOME/animate-tools}"
+export ANIMATE_TOOLS="${ANIMATE_TOOLS:-$ANIMATE_ROOT/tools}"
 export MUSUBI_DIR="${MUSUBI_DIR:-$ANIMATE_TOOLS/musubi-tuner}"
 export COMFYUI_DIR="${COMFYUI_DIR:-$ANIMATE_TOOLS/ComfyUI}"
-export HF_HOME="${HF_HOME:-/scratch/$USER/hf_cache}"
+# conda envs + package cache on scratch; named envs (-n animate) are created here.
+export CONDA_ENVS_DIRS="${CONDA_ENVS_DIRS:-$ANIMATE_ROOT/conda/envs}"
+export CONDA_PKGS_DIRS="${CONDA_PKGS_DIRS:-$ANIMATE_ROOT/conda/pkgs}"
+# Caches that otherwise default to ~/.cache.
+export XDG_CACHE_HOME="${XDG_CACHE_HOME:-$ANIMATE_ROOT/cache}"
+export HF_HOME="${HF_HOME:-$ANIMATE_ROOT/cache/huggingface}"
+export TORCH_HOME="${TORCH_HOME:-$ANIMATE_ROOT/cache/torch}"
+export PIP_CACHE_DIR="${PIP_CACHE_DIR:-$ANIMATE_ROOT/cache/pip}"
+export TRITON_CACHE_DIR="${TRITON_CACHE_DIR:-$ANIMATE_ROOT/cache/triton}"
 export PYTHONUNBUFFERED=1
-mkdir -p "$REPO/slurm/logs" "$ANIMATE_ROOT" "$HF_HOME"
+mkdir -p "$REPO/slurm/logs" "$ANIMATE_ROOT" "$ANIMATE_TOOLS" "$CONDA_ENVS_DIRS" "$CONDA_PKGS_DIRS" \
+  "$HF_HOME" "$TORCH_HOME" "$PIP_CACHE_DIR" "$TRITON_CACHE_DIR"
 
 # --- Sol specifics ---
-# Verified Nov 18 2026: partitions general (GPU, 14d) / htc (4h, default), QOS public, gres gpu:a100.
+# Verified Nov 18 2026: `module load mamba` provides conda/mamba; partitions general (GPU, 14d) / htc (4h, default), QOS public, gres gpu:a100.
 # If jobs are rejected for the account, export SBATCH_ACCOUNT=<your grp_ account> in ~/.bashrc
 # (sbatch reads it automatically).
 export SOL_LOGIN_HOST="${SOL_LOGIN_HOST:-sol.asu.edu}"
@@ -30,7 +42,7 @@ load_mamba() {
     :
   elif command -v module >/dev/null 2>&1; then
     local m
-    for m in ${SOL_MAMBA_MODULE} mamba/latest mamba miniforge/latest miniforge miniconda3 anaconda3; do
+    for m in ${SOL_MAMBA_MODULE} mamba mamba/latest miniforge/latest miniforge miniconda3 anaconda3; do
       [[ -z "$m" ]] && continue
       if module load "$m" >/dev/null 2>&1 && { command -v conda || command -v mamba; } >/dev/null 2>&1; then
         break

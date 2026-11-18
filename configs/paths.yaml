@@ -8,9 +8,9 @@ paths:
   outputs: ${ANIMATE_ROOT}/outputs
 
 tools:
-  # Installed by slurm/setup_env.sh (home dir, so scratch purges don't delete them).
-  musubi: ${MUSUBI_DIR:-${HOME}/animate-tools/musubi-tuner}
-  comfyui: ${COMFYUI_DIR:-${HOME}/animate-tools/ComfyUI}
+  # Installed by slurm/setup_env.sh under $ANIMATE_ROOT/tools (everything stays on /scratch).
+  musubi: ${MUSUBI_DIR:-${ANIMATE_ROOT}/tools/musubi-tuner}
+  comfyui: ${COMFYUI_DIR:-${ANIMATE_ROOT}/tools/ComfyUI}
 
 # Style trigger shared by training captions and inference prompts.
 trigger: baazink style

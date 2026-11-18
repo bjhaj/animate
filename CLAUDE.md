@@ -21,9 +21,10 @@ LoRA trained by **~Nov 30, 2026**.
 | S7 showcase | `infer/finalize.py`, `pick_sheet.py`, `chain.py`, `configs/infer_720p.yaml` | helpers | first finished piece |
 
 ## Unverified assumptions — check these first, in this order
-1. ~~Sol scheduler names~~ **Verified Nov 18:** `general`/`htc`/QOS `public`/`-G a100:1` are right. Module name for conda is auto-detected (`slurm/common.sh: load_mamba`); if it fails, run `module spider mamba` and set `SOL_MAMBA_MODULE`. If jobs are rejected for the account, `export SBATCH_ACCOUNT=<grp_ account>`. (Old note: names in
-   `slurm/common.sh`). Guesses: partitions `general` (GPU) / `htc` (short CPU), QOS `public`,
-   `-G a100:1`, module `mamba/latest`. Check with `sinfo`, `myfairshare`/`sacctmgr show assoc user=$USER`, `module avail mamba`.
+1. ✅ **Sol scheduler names, verified Nov 18:** partitions `general` (GPU, 14 d) / `htc` (default, 4 h),
+   QOS `public`, `-G a100:1`, and `module load mamba` provides conda/mamba (`slurm/common.sh: load_mamba`
+   tries it first). The user has two accounts (`grp_pturaga…` and a `class_cse…` one limited to QOS
+   `class`); if a job is rejected for the account, `export SBATCH_ACCOUNT=<full grp_ account name>`.
 2. **HF filenames** in `slurm/download_models.sh` (Comfy-Org/Wan_2.1_ComfyUI_repackaged, Wan-AI/Wan2.1-I2V-14B-480P).
 3. **musubi-tuner CLI** (`src/animate/train/train.py`): script paths (`src/musubi_tuner/*.py` vs repo root
    — both handled), whether `wan_cache_latents.py` needs `--i2v` in addition to `--clip`, the
@@ -46,6 +47,13 @@ template. Base model only; the runner raises if a job asks for a LoRA. Weights:
 `bash slurm/download_models.sh --only-wan22` (~30 GB; reuses the 2.1 text encoder + VAE).
 Unverified: the Comfy-Org/Wan_2.2_ComfyUI_Repackaged filenames and the sampler defaults.
 Quickest manual alternative: ComfyUI UI → Workflow → Browse Templates → Video → Wan 2.2 I2V.
+
+## Everything on /scratch (user requirement)
+All project files live under `/scratch/$USER/animate/` (= `/scratch/bjhaj/animate`), never `$HOME`:
+`repo/` (this git clone), `tools/` (ComfyUI, musubi-tuner), `conda/` (envs + pkgs via `CONDA_ENVS_DIRS`/
+`CONDA_PKGS_DIRS`), `cache/` (HF, torch, pip, triton), plus `data/ models/ runs/ outputs/ comfy_*`.
+`slurm/common.sh` sets all of these; always `source slurm/common.sh` before working by hand, or conda
+will create envs and caches in `~`. Don't add new paths that default to `$HOME`.
 
 ## Runbook
 See README "Pipeline". Always `sbatch` from the repo root (`slurm/common.sh` uses `SLURM_SUBMIT_DIR`).

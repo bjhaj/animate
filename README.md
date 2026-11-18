@@ -27,6 +27,14 @@ Data, weights, runs and outputs live under `ANIMATE_ROOT` (default `/scratch/$US
 
 ## Pipeline (on Sol, from the repo root)
 
+Everything — code, tools, conda envs, caches, data — lives under `/scratch/$USER/animate/`:
+
+```bash
+mkdir -p /scratch/$USER/animate && git clone git@github.com:bjhaj/animate.git /scratch/$USER/animate/repo
+cd /scratch/$USER/animate/repo
+module load mamba
+```
+
 ```bash
 sbatch slurm/setup_env.sh                       # once: envs, musubi-tuner, ComfyUI
 sbatch slurm/download_models.sh                 # once: ~100 GB of Wan weights
