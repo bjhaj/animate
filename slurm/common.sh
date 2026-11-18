@@ -17,14 +17,33 @@ export HF_HOME="${HF_HOME:-/scratch/$USER/hf_cache}"
 export PYTHONUNBUFFERED=1
 mkdir -p "$REPO/slurm/logs" "$ANIMATE_ROOT" "$HF_HOME"
 
-# --- Sol specifics (VERIFY) ---
-export SOL_MAMBA_MODULE="${SOL_MAMBA_MODULE:-mamba/latest}"
-export SOL_LOGIN_HOST="${SOL_LOGIN_HOST:-login.sol.rc.asu.edu}"
+# --- Sol specifics ---
+# Verified Nov 18 2026: partitions general (GPU, 14d) / htc (4h, default), QOS public, gres gpu:a100.
+# If jobs are rejected for the account, export SBATCH_ACCOUNT=<your grp_ account> in ~/.bashrc
+# (sbatch reads it automatically).
+export SOL_LOGIN_HOST="${SOL_LOGIN_HOST:-sol.asu.edu}"
+# Module providing conda/mamba. Empty = try conda/mamba on PATH, then a list of likely module names.
+export SOL_MAMBA_MODULE="${SOL_MAMBA_MODULE:-}"
 
 load_mamba() {
-  if command -v module >/dev/null 2>&1; then
-    module load "$SOL_MAMBA_MODULE" >/dev/null 2>&1 || echo "warn: could not load $SOL_MAMBA_MODULE" >&2
+  if command -v conda >/dev/null 2>&1 || command -v mamba >/dev/null 2>&1; then
+    :
+  elif command -v module >/dev/null 2>&1; then
+    local m
+    for m in ${SOL_MAMBA_MODULE} mamba/latest mamba miniforge/latest miniforge miniconda3 anaconda3; do
+      [[ -z "$m" ]] && continue
+      if module load "$m" >/dev/null 2>&1 && { command -v conda || command -v mamba; } >/dev/null 2>&1; then
+        break
+      fi
+    done
   fi
+  if ! command -v conda >/dev/null 2>&1 && ! command -v mamba >/dev/null 2>&1; then
+    echo "error: no conda/mamba found. Run 'module spider mamba' (or conda/miniforge) and set SOL_MAMBA_MODULE" >&2
+    return 1
+  fi
+  # Prefer mamba (faster solver) but fall back to conda for env creation.
+  MAMBA="$(command -v mamba || command -v conda)"
+  export MAMBA
 }
 
 activate() {  # activate <env-name>

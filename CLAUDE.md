@@ -21,7 +21,7 @@ LoRA trained by **~Nov 30, 2026**.
 | S7 showcase | `infer/finalize.py`, `pick_sheet.py`, `chain.py`, `configs/infer_720p.yaml` | helpers | first finished piece |
 
 ## Unverified assumptions — check these first, in this order
-1. **Sol scheduler names** (`#SBATCH -p/-q/-G` in every `slurm/*`, and `SOL_MAMBA_MODULE` in
+1. ~~Sol scheduler names~~ **Verified Nov 18:** `general`/`htc`/QOS `public`/`-G a100:1` are right. Module name for conda is auto-detected (`slurm/common.sh: load_mamba`); if it fails, run `module spider mamba` and set `SOL_MAMBA_MODULE`. If jobs are rejected for the account, `export SBATCH_ACCOUNT=<grp_ account>`. (Old note: names in
    `slurm/common.sh`). Guesses: partitions `general` (GPU) / `htc` (short CPU), QOS `public`,
    `-G a100:1`, module `mamba/latest`. Check with `sinfo`, `myfairshare`/`sacctmgr show assoc user=$USER`, `module avail mamba`.
 2. **HF filenames** in `slurm/download_models.sh` (Comfy-Org/Wan_2.1_ComfyUI_repackaged, Wan-AI/Wan2.1-I2V-14B-480P).
