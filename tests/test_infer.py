@@ -130,3 +130,32 @@ def test_jobs_cli_from_manifest(root, tmp_path):
                "--variant", "base", "--out", str(out)])
     js = read_jsonl(out)
     assert len(js) == 2 * 5 * 2 and len({j["id"] for j in js}) == len(js)
+
+
+WF22 = "comfy/workflows/wan22_i2v.api.json"
+
+
+def test_wan22_template_patch():
+    from animate.infer.workflow import WAN22, param_map
+    t = load_template(WF22)
+    assert param_map(t) is WAN22
+    p = build_prompt(t, {"seed": 9, "steps": 30, "switch_frac": 0.4, "cfg": 4.0, "shift": 5.0,
+                         "unet": "ignored.safetensors", "lora_name": None, "width": 480, "height": 832})
+    hi, lo = node_by_title(p, "Sampler High")[1]["inputs"], node_by_title(p, "Sampler Low")[1]["inputs"]
+    assert hi["noise_seed"] == 9 and hi["steps"] == lo["steps"] == 30
+    assert hi["end_at_step"] == lo["start_at_step"] == 12
+    assert hi["cfg"] == lo["cfg"] == 4.0
+    assert node_by_title(p, "Model Sampling Low")[1]["inputs"]["shift"] == 5.0
+    assert lo["latent_image"][0] == node_by_title(p, "Sampler High")[0]
+    with pytest.raises(ValueError, match="no LoRA node"):
+        build_prompt(t, {"lora_name": "x.safetensors"})
+
+
+def test_wan22_batch_through_mock(root, tmp_path):
+    cfg = load_config("configs/infer_wan22.yaml")
+    js = jobs.make_jobs(_drawings(tmp_path, 1), ["turns"], {}, [1, 2], [jobs.parse_variant("base")], {"length": 5})
+    with MockComfy() as mc:
+        assert run_batch.run(cfg, js, "w22", server=mc.url)["ok"] == 2
+        sent = next(iter(mc.prompts.values()))
+    assert node_by_title(sent, "Diffusion Model High")[1]["inputs"]["unet_name"].startswith("wan2.2_i2v_high")
+    assert node_by_title(sent, "Sampler High")[1]["inputs"]["end_at_step"] == 10

@@ -57,9 +57,9 @@ def run_job(client: ComfyClient, template: dict, job: dict, cfg: dict, out_dir: 
     p = resolve_job(job, cfg)
     uploaded = client.upload_image(p["image"])
     jid = safe_id(job["id"])
+    # build_prompt ignores keys the workflow layout doesn't use, so pass everything resolved.
     wf = build_prompt(template, {
-        **{k: p.get(k) for k in ("seed", "steps", "cfg", "sampler", "scheduler", "shift", "width", "height",
-                                 "length", "unet", "lora_name", "lora_strength")},
+        **p,
         "image": uploaded,
         "prompt": p["prompt_text"],
         "negative": p["negative"],

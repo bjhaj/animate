@@ -1,0 +1,21 @@
+# Wan 2.2 I2V-A14B, zero-shot (no LoRA support yet). Same job lists as Wan 2.1, e.g.:
+#   python -m animate.infer.jobs --config configs/infer_wan22.yaml --split val --limit 5 \
+#       --prompts configs/prompts/eval.yaml --variant base --out jobs/zeroshot_wan22.jsonl
+#   sbatch --array=0-1 slurm/infer_array.sbatch jobs/zeroshot_wan22.jsonl zeroshot_wan22 configs/infer_wan22.yaml
+# Settings follow ComfyUI's native Wan 2.2 I2V template (fp8 experts, 20 steps split 10/10, cfg 3.5, euler).
+extends: infer.yaml
+
+comfy:
+  workflow: comfy/workflows/wan22_i2v.api.json
+
+defaults:
+  unet_high: wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors
+  unet_low: wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors
+  steps: 20
+  switch_frac: 0.5          # share of steps on the high-noise (motion/layout) expert
+  cfg: 3.5
+  shift: 8.0
+  sampler: euler
+  scheduler: simple
+  length: 81
+  fps: 16

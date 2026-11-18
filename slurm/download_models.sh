@@ -8,20 +8,29 @@
 #SBATCH -o slurm/logs/%x-%j.out
 # Download Wan 2.1 I2V weights (~100 GB total) into $ANIMATE_ROOT/models.
 #   ComfyUI uses the Comfy-Org repackaged files; musubi-tuner uses the original Wan-AI T5/CLIP/VAE .pth.
-#   bash slurm/download_models.sh [--with-720p]
+#   bash slurm/download_models.sh [--with-720p] [--with-wan22] [--only-wan22]
+#   --only-wan22: just what the Wan 2.2 zero-shot workflow needs (2 fp8 experts + text encoder + VAE, ~30 GB)
 # Re-runnable: finished files are skipped. VERIFY filenames against the HF repos if a download 404s.
 set -euo pipefail
 source slurm/common.sh
 activate animate
 
-WITH_720P=0
-[[ "${1:-}" == "--with-720p" ]] && WITH_720P=1
+WITH_720P=0; WITH_WAN22=0; ONLY_WAN22=0
+for a in "$@"; do
+  case "$a" in
+    --with-720p) WITH_720P=1 ;;
+    --with-wan22) WITH_WAN22=1 ;;
+    --only-wan22) ONLY_WAN22=1; WITH_WAN22=1 ;;
+    *) echo "unknown option $a" >&2; exit 2 ;;
+  esac
+done
 
-python - "$ANIMATE_ROOT/models" "$WITH_720P" <<'PY'
+python - "$ANIMATE_ROOT/models" "$WITH_720P" "$WITH_WAN22" "$ONLY_WAN22" <<'PY'
 import os, shutil, sys
 from huggingface_hub import hf_hub_download
 
-models, with720 = sys.argv[1], sys.argv[2] == "1"
+models, with720, with22, only22 = sys.argv[1], sys.argv[2] == "1", sys.argv[3] == "1", sys.argv[4] == "1"
+COMFY22 = "Comfy-Org/Wan_2.2_ComfyUI_Repackaged"
 COMFY = "Comfy-Org/Wan_2.1_ComfyUI_repackaged"
 WAN = "Wan-AI/Wan2.1-I2V-14B-480P"
 files = [
@@ -35,6 +44,15 @@ files = [
 ]
 if with720:
     files.append((COMFY, "split_files/diffusion_models/wan2.1_i2v_720p_14B_bf16.safetensors", "diffusion_models"))
+wan22 = [
+    (COMFY22, "split_files/diffusion_models/wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors", "diffusion_models"),
+    (COMFY22, "split_files/diffusion_models/wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors", "diffusion_models"),
+]
+if only22:
+    # Wan 2.2 A14B reuses the Wan 2.1 text encoder and VAE.
+    files = [f for f in files if f[2] in ("text_encoders", "vae")] + wan22
+elif with22:
+    files += wan22
 for repo, name, sub in files:
     dst = os.path.join(models, sub, os.path.basename(name))
     if os.path.exists(dst) and os.path.getsize(dst) > 0:

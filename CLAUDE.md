@@ -39,6 +39,14 @@ LoRA trained by **~Nov 30, 2026**.
 6. **Compute-node internet**: eval downloads DINOv2/CLIP/RAFT weights on first use. If GPU nodes are
    offline, pre-fetch on the login node with `HF_HOME` set the same (see `slurm/common.sh`).
 
+## Wan 2.2 zero-shot (quick look, no training)
+`comfy/workflows/wan22_i2v.api.json` + `configs/infer_wan22.yaml`: Wan 2.2 I2V-A14B with the two fp8
+experts (high-noise first `switch_frac` of steps, low-noise the rest), mirroring ComfyUI's native
+template. Base model only; the runner raises if a job asks for a LoRA. Weights:
+`bash slurm/download_models.sh --only-wan22` (~30 GB; reuses the 2.1 text encoder + VAE).
+Unverified: the Comfy-Org/Wan_2.2_ComfyUI_Repackaged filenames and the sampler defaults.
+Quickest manual alternative: ComfyUI UI → Workflow → Browse Templates → Video → Wan 2.2 I2V.
+
 ## Runbook
 See README "Pipeline". Always `sbatch` from the repo root (`slurm/common.sh` uses `SLURM_SUBMIT_DIR`).
 No heavy compute on login nodes: tests, `jobs.py`, `val_renders.py`, `pick_sheet.py` are fine there;

@@ -40,6 +40,11 @@ python -m animate.infer.jobs --split val --limit 5 --prompts configs/prompts/eva
     --variant base --out jobs/zeroshot.jsonl
 sbatch --array=0-1 slurm/infer_array.sbatch jobs/zeroshot.jsonl zeroshot
 
+# same, on Wan 2.2 (zero-shot only): bash slurm/download_models.sh --only-wan22
+python -m animate.infer.jobs --config configs/infer_wan22.yaml --split val --limit 5 \
+    --prompts configs/prompts/eval.yaml --variant base --out jobs/zeroshot_wan22.jsonl
+sbatch --array=0-1 slurm/infer_array.sbatch jobs/zeroshot_wan22.jsonl zeroshot_wan22 configs/infer_wan22.yaml
+
 sbatch -t 0-04:00 slurm/train.sbatch configs/train_debug.yaml     # gate: LoRA trains + loads
 sbatch slurm/train.sbatch configs/train_main.yaml
 

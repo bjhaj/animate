@@ -1,6 +1,10 @@
 """Patch a ComfyUI API-format workflow by node *title*, so re-exports from the UI don't break us.
 
-Keep these node titles when editing the workflow in ComfyUI (right-click node > Title).
+Keep the node titles when editing a workflow in ComfyUI (right-click node > Title).
+Two layouts are supported, detected from the titles:
+  - Wan 2.1 I2V: one model + one KSampler ("Sampler"), optional "LoRA" node.
+  - Wan 2.2 I2V-A14B: high-noise + low-noise experts, two KSamplerAdvanced
+    ("Sampler High" / "Sampler Low") that split the steps at `switch_frac`.
 """
 
 from __future__ import annotations
@@ -11,35 +15,64 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
-# param -> (node title, input name)
-PARAMS: dict[str, tuple[str, str]] = {
-    "image": ("Start Image", "image"),
-    "prompt": ("Positive Prompt", "text"),
-    "negative": ("Negative Prompt", "text"),
-    "seed": ("Sampler", "seed"),
-    "steps": ("Sampler", "steps"),
-    "cfg": ("Sampler", "cfg"),
-    "sampler": ("Sampler", "sampler_name"),
-    "scheduler": ("Sampler", "scheduler"),
-    "shift": ("Model Sampling", "shift"),
-    "width": ("Image To Video", "width"),
-    "height": ("Image To Video", "height"),
-    "length": ("Image To Video", "length"),
-    "unet": ("Diffusion Model", "unet_name"),
-    "text_encoder": ("Text Encoder", "clip_name"),
-    "clip_vision": ("CLIP Vision", "clip_name"),
-    "vae": ("VAE", "vae_name"),
-    "lora_name": ("LoRA", "lora_name"),
-    "lora_strength": ("LoRA", "strength_model"),
-    "filename_prefix": ("Save Frames", "filename_prefix"),
+Target = tuple[str, str]  # (node title, input name)
+
+_COMMON: dict[str, list[Target]] = {
+    "image": [("Start Image", "image")],
+    "prompt": [("Positive Prompt", "text")],
+    "negative": [("Negative Prompt", "text")],
+    "width": [("Image To Video", "width")],
+    "height": [("Image To Video", "height")],
+    "length": [("Image To Video", "length")],
+    "text_encoder": [("Text Encoder", "clip_name")],
+    "vae": [("VAE", "vae_name")],
+    "filename_prefix": [("Save Frames", "filename_prefix")],
 }
+
+WAN21: dict[str, list[Target]] = {
+    **_COMMON,
+    "seed": [("Sampler", "seed")],
+    "steps": [("Sampler", "steps")],
+    "cfg": [("Sampler", "cfg")],
+    "sampler": [("Sampler", "sampler_name")],
+    "scheduler": [("Sampler", "scheduler")],
+    "shift": [("Model Sampling", "shift")],
+    "unet": [("Diffusion Model", "unet_name")],
+    "clip_vision": [("CLIP Vision", "clip_name")],
+    "lora_name": [("LoRA", "lora_name")],
+    "lora_strength": [("LoRA", "strength_model")],
+}
+
+WAN22: dict[str, list[Target]] = {
+    **_COMMON,
+    "seed": [("Sampler High", "noise_seed")],
+    "steps": [("Sampler High", "steps"), ("Sampler Low", "steps")],
+    "cfg": [("Sampler High", "cfg"), ("Sampler Low", "cfg")],
+    "sampler": [("Sampler High", "sampler_name"), ("Sampler Low", "sampler_name")],
+    "scheduler": [("Sampler High", "scheduler"), ("Sampler Low", "scheduler")],
+    "shift": [("Model Sampling High", "shift"), ("Model Sampling Low", "shift")],
+    "unet_high": [("Diffusion Model High", "unet_name")],
+    "unet_low": [("Diffusion Model Low", "unet_name")],
+}
+
 LORA_TITLE = "LoRA"
 OUTPUT_TITLE = "Save Frames"
+OPTIONAL_TITLES = {LORA_TITLE}
+# Back-compat alias: the Wan 2.1 map.
+PARAMS = WAN21
 
 
 def resolve_path(p: str | Path) -> Path:
     p = Path(p)
     return p if p.is_absolute() else REPO_ROOT / p
+
+
+def _titles(wf: dict) -> set[str]:
+    return {n.get("_meta", {}).get("title") for n in wf.values()}
+
+
+def param_map(wf: dict) -> dict[str, list[Target]]:
+    return WAN22 if "Sampler High" in _titles(wf) else WAN21
 
 
 def load_template(path: str | Path) -> dict:
@@ -55,7 +88,7 @@ def _is_link(v) -> bool:
 
 
 def validate(wf: dict) -> None:
-    titles = {}
+    titles: dict[str, str] = {}
     for nid, node in wf.items():
         title = node.get("_meta", {}).get("title")
         if title in titles:
@@ -64,9 +97,10 @@ def validate(wf: dict) -> None:
         for k, v in node.get("inputs", {}).items():
             if _is_link(v) and v[0] not in wf:
                 raise ValueError(f"node {nid} input {k} links to missing node {v[0]}")
-    for param, (title, _) in PARAMS.items():
-        if title not in titles and title != LORA_TITLE:
-            raise ValueError(f"workflow has no node titled {title!r} (needed for {param})")
+    for param, targets in param_map(wf).items():
+        for title, _ in targets:
+            if title not in titles and title not in OPTIONAL_TITLES:
+                raise ValueError(f"workflow has no node titled {title!r} (needed for {param})")
 
 
 def node_by_title(wf: dict, title: str) -> tuple[str, dict]:
@@ -92,16 +126,26 @@ def bypass_lora(wf: dict) -> dict:
 
 
 def build_prompt(template: dict, params: dict) -> dict:
-    """Return a patched copy. `lora_name: None` (or missing) bypasses the LoRA node."""
+    """Return a patched copy. Unknown params are ignored; `lora_name: None` bypasses the LoRA node."""
     wf = copy.deepcopy(template)
+    pmap = param_map(wf)
+    has_lora_node = LORA_TITLE in _titles(wf)
+    if params.get("lora_name") and not has_lora_node:
+        raise ValueError("this workflow has no LoRA node; LoRA isn't supported for it yet")
     if not params.get("lora_name"):
         wf = bypass_lora(wf)
     for param, value in params.items():
-        if param not in PARAMS or value is None:
+        if param not in pmap or value is None:
             continue
-        title, key = PARAMS[param]
-        if title == LORA_TITLE and not params.get("lora_name"):
-            continue
-        _, node = node_by_title(wf, title)
-        node["inputs"][key] = value
+        for title, key in pmap[param]:
+            if title == LORA_TITLE and not params.get("lora_name"):
+                continue
+            node_by_title(wf, title)[1]["inputs"][key] = value
+    if pmap is WAN22:
+        # High-noise expert does the first part of the schedule, low-noise finishes it.
+        steps = int(node_by_title(wf, "Sampler High")[1]["inputs"]["steps"])
+        frac = float(params.get("switch_frac") or 0.5)
+        switch = min(steps - 1, max(1, int(round(steps * frac))))
+        node_by_title(wf, "Sampler High")[1]["inputs"]["end_at_step"] = switch
+        node_by_title(wf, "Sampler Low")[1]["inputs"]["start_at_step"] = switch
     return wf
