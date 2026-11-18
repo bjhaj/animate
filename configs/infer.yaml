@@ -1,0 +1,27 @@
+# Inference defaults for the headless batch runner. Per-job fields override these.
+#   python -m animate.infer.run_batch --config configs/infer.yaml --jobs <jobs.jsonl> --batch <name>
+extends: paths.yaml
+
+comfy:
+  server: http://127.0.0.1:8188
+  workflow: comfy/workflows/wan21_i2v_lora.api.json   # relative to repo root
+  timeout_s: 3600
+
+defaults:
+  size: 480p                 # which normalized drawing size to feed (must match unet)
+  image_variant: gray
+  unet: wan2.1_i2v_480p_14B_bf16.safetensors
+  lora_strength: 1.0
+  length: 81                 # 4n+1 frames; 81 @ 16fps = ~5s
+  fps: 16
+  steps: 30
+  cfg: 5.0
+  shift: 8.0
+  sampler: uni_pc
+  scheduler: simple
+  # The same full prompt goes to base and LoRA variants, so comparisons are fair.
+  prompt_template: "{trigger}, black ink drawing on white paper, {prompt}"
+  negative: >-
+    color, colorful, saturated, painting, watercolor, photo, photorealistic, 3d render, cgi,
+    gradient shading, blurry, smudged, low quality, jpeg artifacts, deformed, extra limbs,
+    watermark, text, signature, frame border, static image, still frame

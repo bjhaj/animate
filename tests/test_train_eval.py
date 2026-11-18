@@ -1,0 +1,128 @@
+import json
+
+import numpy as np
+import pytest
+
+from animate.common.config import load_config
+from animate.common.images import write_gray, write_rgb
+from animate.common.jsonl import write_json, write_jsonl
+from animate.common.video import write_video
+from animate.evaluation import blind_rank, compare, run_eval
+from animate.evaluation import metrics as M
+from animate.train import train, val_renders
+
+
+def test_train_commands(root):
+    cfg = load_config("configs/train_main.yaml", {"train": {"num_processes": 2, "blocks_to_swap": 8}})
+    lat, te = train.cache_commands(cfg)
+    assert "wan_cache_latents.py" in lat[1] and "--clip" in lat
+    assert "--t5" in te
+    cmd = train.train_command(cfg)
+    s = " ".join(cmd)
+    for flag in ("--task i2v-14B", "--network_dim 32", "--network_alpha 16", "--fp8_base",
+                 "--gradient_checkpointing", "--blocks_to_swap 8", "--multi_gpu", "--num_processes 2",
+                 "--save_every_n_steps 250", "--output_name main_r32"):
+        assert flag in s, flag
+    assert cmd[cmd.index("--dit") + 1].endswith("wan2.1_i2v_480p_14B_bf16.safetensors")
+
+
+def test_train_dry_run_and_convert(root, capsys):
+    train.main(["--config", "configs/train_debug.yaml", "--dry-run", "--steps", "cache,train"])
+    out = capsys.readouterr().out
+    assert out.count("[dry-run]") == 3
+    rd = root / "runs" / "debug"
+    assert (rd / "config.yaml").exists() and "accelerate launch" in (rd / "commands.sh").read_text()
+    ck = rd / "checkpoints"
+    ck.mkdir(parents=True, exist_ok=True)
+    (ck / "debug-step00000030.safetensors").write_bytes(b"x")
+    cfg = load_config("configs/train_debug.yaml")
+    cmds = train.convert_commands(cfg)
+    assert len(cmds) == 1 and cmds[0][-1] == "other"
+
+
+def test_val_checkpoint_order(tmp_path):
+    d = tmp_path / "loras" / "r"
+    d.mkdir(parents=True)
+    for n in ("r.safetensors", "r-step00000500.safetensors", "r-step00000250.safetensors"):
+        (d / n).write_bytes(b"x")
+    v = val_renders.checkpoint_variants(tmp_path / "loras", "r")
+    assert [x["variant"] for x in v] == ["step000250", "step000500", "final"]
+    assert v[0]["lora_name"] == "r/r-step00000250.safetensors"
+
+
+def lines_image(width_px: int, size=(240, 320)) -> np.ndarray:
+    img = np.ones(size, np.float32)
+    for y in range(40, size[0] - 40, 40):
+        img[y: y + width_px, 20: size[1] - 20] = 0.0  # exact width (cv2.line thickness isn't)
+    return img
+
+
+def test_stroke_width_estimate():
+    for w in (3, 7):
+        s = M.stroke_samples(lines_image(w))
+        assert np.median(s["widths"]) == pytest.approx(w, abs=1.5)
+    thin, thick = M.stroke_samples(lines_image(3)), M.stroke_samples(lines_image(9))
+    assert M.stroke_distance(thin, thin)["width_w1"] < 0.01
+    assert M.stroke_distance(thick, thin)["width_w1"] > 4
+
+
+def test_flicker_drift_color():
+    g = lines_image(3)
+    assert M.flicker_raw([g, g, g]) == 0.0 and M.pixel_change([g, g]) == 0.0
+    shifted = np.roll(g, 2, axis=0)
+    assert M.flicker_raw([g, shifted]) > 0.3
+    d = M.drift(np.linspace(0.9, 0.6, 20))
+    assert d["slope"] == pytest.approx(-0.3, abs=1e-6) and d["delta"] < 0
+    gray_rgb = np.repeat((g * 255).astype(np.uint8)[..., None], 3, axis=2)
+    red = gray_rgb.copy()
+    red[..., 0] = 255
+    assert M.colorfulness(gray_rgb) < 1 < M.colorfulness(red)
+
+
+def _fake_batch(root, tmp_path):
+    """Two variants on two drawings: 'base' thickens its lines over time, 'lora' holds them."""
+    rows = []
+    for i in range(3):
+        p = write_gray(tmp_path / f"c{i}.png", lines_image(3, (240, 320)))
+        rows.append({"id": f"c{i}", "split": "train", "normalized": {"480p": {"gray": str(p)}}})
+    write_jsonl(root / "data" / "manifest.jsonl", rows)
+    bd = root / "outputs" / "evalb"
+    for drawing in ("d0", "d1"):
+        for variant in ("base", "lora"):
+            jd = bd / f"{drawing}_{variant}"
+            frames = []
+            for t in range(9):
+                w = 3 + (t if variant == "base" else 0)
+                f = np.repeat((lines_image(w, (240, 320)) * 255).astype(np.uint8)[..., None], 3, axis=2)
+                frames.append(f)
+                write_rgb(jd / "frames" / f"{t:05d}.png", f)
+            write_video(jd / "clip.mp4", frames)
+            write_json(jd / "job.json", {"id": f"{drawing}_{variant}", "status": "ok", "variant": variant,
+                                         "drawing": drawing, "prompt_index": 0, "seed": 1, "prompt": "p"})
+    return bd
+
+
+def test_run_eval_cpu(root, tmp_path, capsys):
+    bd = _fake_batch(root, tmp_path)
+    run_eval.main(["--batch-dir", str(bd), "--name", "t", "--cpu-only", "--set", "metrics.stroke_every=2"])
+    out = root / "outputs" / "eval" / "t"
+    md = (out / "summary.md").read_text()
+    assert "| base |" in md and "| lora |" in md
+    import csv
+    paired = list(csv.DictReader(open(out / "paired.csv")))
+    wd = next(p for p in paired if p["metric"] == "width_w1_drift")
+    assert float(wd["win_rate"]) == 1.0  # lora holds line width; base thickens
+
+
+def test_compare_and_blind_rank(root, tmp_path):
+    bd = _fake_batch(root, tmp_path)
+    compare.main(["--batch-dir", str(bd)])
+    assert len(list((bd / "_compare").glob("*.mp4"))) == 2
+    out = blind_rank.make([bd], tmp_path / "blind", seed=0)
+    key = json.loads((out / "key.json").read_text())
+    assert len(key) == 2 and (out / "index.html").read_text().count("<video") == 4
+    # Pretend the artist always ranks lora first.
+    res = {g: {L: ("1" if v == "lora" else "2") for L, v in k.items() if L != "group"} for g, k in key.items()}
+    (tmp_path / "res.json").write_text(json.dumps(res))
+    table = blind_rank.score(out, tmp_path / "res.json")
+    assert list(table)[0] == "lora" and table["lora"]["ranked_first"] == 2

@@ -1,0 +1,28 @@
+# Env for our package, musubi-tuner (training), and evaluation.
+# ComfyUI gets its own env (see slurm/setup_env.sh); we only talk to it over HTTP.
+name: animate
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pip
+  - ffmpeg
+  - git
+  - pip:
+      - --extra-index-url https://download.pytorch.org/whl/cu124
+      - torch==2.6.0
+      - torchvision==0.21.0
+      - accelerate
+      - transformers>=4.45,<5   # 5.x broke CLIP tokenizer loading in testing
+      - safetensors
+      - huggingface_hub[cli]
+      - matplotlib
+      - numpy
+      - opencv-python-headless
+      - pillow
+      - scikit-image
+      - scipy
+      - pyyaml
+      - requests
+      - pytest
+      - ruff

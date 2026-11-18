@@ -1,0 +1,69 @@
+# Sourced by every slurm/ script. Submit all jobs FROM THE REPO ROOT (sbatch copies scripts,
+# so we locate the repo via SLURM_SUBMIT_DIR, not the script path).
+#
+# VERIFY on Sol: module name, partition/QOS names, GPU gres syntax. Defaults below are best guesses;
+# change them here once (or export SOL_* in ~/.bashrc) and every script picks them up.
+
+export REPO="${REPO:-${SLURM_SUBMIT_DIR:-$(pwd)}}"
+if [[ ! -f "$REPO/pyproject.toml" ]]; then
+  echo "run/submit from the animate repo root (got REPO=$REPO)" >&2
+  exit 1
+fi
+export ANIMATE_ROOT="${ANIMATE_ROOT:-/scratch/$USER/animate}"
+export ANIMATE_TOOLS="${ANIMATE_TOOLS:-$HOME/animate-tools}"
+export MUSUBI_DIR="${MUSUBI_DIR:-$ANIMATE_TOOLS/musubi-tuner}"
+export COMFYUI_DIR="${COMFYUI_DIR:-$ANIMATE_TOOLS/ComfyUI}"
+export HF_HOME="${HF_HOME:-/scratch/$USER/hf_cache}"
+export PYTHONUNBUFFERED=1
+mkdir -p "$REPO/slurm/logs" "$ANIMATE_ROOT" "$HF_HOME"
+
+# --- Sol specifics (VERIFY) ---
+export SOL_MAMBA_MODULE="${SOL_MAMBA_MODULE:-mamba/latest}"
+export SOL_LOGIN_HOST="${SOL_LOGIN_HOST:-login.sol.rc.asu.edu}"
+
+load_mamba() {
+  if command -v module >/dev/null 2>&1; then
+    module load "$SOL_MAMBA_MODULE" >/dev/null 2>&1 || echo "warn: could not load $SOL_MAMBA_MODULE" >&2
+  fi
+}
+
+activate() {  # activate <env-name>
+  load_mamba
+  # conda's activate scripts reference unset vars, so relax `set -u` while activating.
+  local had_u=0; [[ $- == *u* ]] && had_u=1; set +u
+  # Sol's docs use `source activate`; fall back to conda activate.
+  # shellcheck disable=SC1091
+  source activate "$1" 2>/dev/null || { eval "$(conda shell.bash hook)" && conda activate "$1"; }
+  local rc=$?
+  [[ $had_u == 1 ]] && set -u
+  return $rc
+}
+
+free_port() {
+  python3 - <<'PY'
+import socket
+s = socket.socket(); s.bind(("", 0)); print(s.getsockname()[1]); s.close()
+PY
+}
+
+# start_comfy <port> <listen-addr> <output-dir>  -> sets COMFY_PID, waits until ready
+start_comfy() {
+  local port="$1" listen="$2" outdir="$3"
+  mkdir -p "$outdir"
+  (
+    activate comfyui
+    cd "$COMFYUI_DIR"
+    exec python main.py --listen "$listen" --port "$port" --disable-auto-launch \
+      --output-directory "$outdir" --input-directory "$ANIMATE_ROOT/comfy_input"
+  ) > "$REPO/slurm/logs/comfy-${SLURM_JOB_ID:-local}-${port}.log" 2>&1 &
+  COMFY_PID=$!
+  export COMFY_PID
+  echo "ComfyUI pid $COMFY_PID on $listen:$port (log slurm/logs/comfy-${SLURM_JOB_ID:-local}-${port}.log)"
+  for _ in $(seq 1 180); do
+    if curl -sf "http://127.0.0.1:${port}/system_stats" >/dev/null; then echo "ComfyUI ready"; return 0; fi
+    if ! kill -0 "$COMFY_PID" 2>/dev/null; then echo "ComfyUI died; see log" >&2; return 1; fi
+    sleep 5
+  done
+  echo "ComfyUI not ready after 15 min" >&2
+  return 1
+}

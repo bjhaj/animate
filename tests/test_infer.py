@@ -1,0 +1,132 @@
+import json
+
+import numpy as np
+import pytest
+from mock_comfy import MockComfy
+
+from animate.common.config import load_config
+from animate.common.images import write_gray
+from animate.common.jsonl import read_jsonl, write_jsonl
+from animate.common.video import probe
+from animate.infer import chain, finalize, jobs, run_batch
+from animate.infer.workflow import build_prompt, load_template, node_by_title, validate
+
+WF = "comfy/workflows/wan21_i2v_lora.api.json"
+
+
+def test_template_valid_and_patch():
+    t = load_template(WF)
+    p = build_prompt(t, {"prompt": "hi", "seed": 7, "width": 480, "height": 832, "length": 33,
+                         "lora_name": "run/x.safetensors", "lora_strength": 0.8, "image": "animate/a.png"})
+    assert node_by_title(p, "Sampler")[1]["inputs"]["seed"] == 7
+    assert node_by_title(p, "LoRA")[1]["inputs"]["strength_model"] == 0.8
+    assert node_by_title(p, "Image To Video")[1]["inputs"]["height"] == 832
+    assert node_by_title(t, "Sampler")[1]["inputs"]["seed"] == 1  # template untouched
+    validate(p)
+
+
+def test_bypass_lora_rewires():
+    t = load_template(WF)
+    p = build_prompt(t, {"lora_name": None, "lora_strength": 1.0, "prompt": "x"})
+    with pytest.raises(KeyError):
+        node_by_title(p, "LoRA")
+    unet_id, _ = node_by_title(p, "Diffusion Model")
+    assert node_by_title(p, "Model Sampling")[1]["inputs"]["model"] == [unet_id, 0]
+    validate(p)
+
+
+def test_ui_format_rejected(tmp_path):
+    f = tmp_path / "ui.json"
+    f.write_text(json.dumps({"nodes": [], "links": []}))
+    with pytest.raises(ValueError, match="Export"):
+        load_template(f)
+
+
+def test_parse_variant_and_seeds():
+    assert jobs.parse_variant("base") == {"variant": "base", "lora_name": None}
+    assert jobs.parse_variant("r/x.safetensors:0.7") == {"variant": "x@0.7", "lora_name": "r/x.safetensors",
+                                                          "lora_strength": 0.7}
+    assert jobs.parse_variant("mine=r/x.safetensors")["variant"] == "mine"
+    assert jobs.parse_seeds(["1-3", "9"]) == [1, 2, 3, 9]
+
+
+def _drawings(tmp_path, n=2, size=(832, 480)):
+    out = []
+    for i in range(n):
+        img = np.ones((size[1], size[0]), np.float32)
+        img[100:110, 100 + 20 * i: 300] = 0
+        out.append({"id": f"d{i}", "image": str(write_gray(tmp_path / f"d{i}.png", img))})
+    return out
+
+
+def test_run_batch_end_to_end_resumable(root, tmp_path):
+    js = jobs.make_jobs(_drawings(tmp_path), ["walks", "waves"], {}, [1], [jobs.parse_variant("base"),
+                        jobs.parse_variant("r/x.safetensors:1.0")], {"length": 9})
+    assert len(js) == 8
+    cfg = load_config("configs/infer.yaml")
+    with MockComfy() as mc:
+        stats = run_batch.run(cfg, js, "t1", server=mc.url)
+        assert stats == {"ok": 8, "skipped": 0, "failed": 0}
+        # base jobs have no LoRA node, LoRA jobs do; prompt template applied
+        sent = list(mc.prompts.values())
+        assert sum(1 for p in sent if any(n["_meta"]["title"] == "LoRA" for n in p.values())) == 4
+        txt = node_by_title(sent[0], "Positive Prompt")[1]["inputs"]["text"]
+        assert txt.startswith("baazink style, black ink drawing") and txt.endswith("walks")
+        again = run_batch.run(cfg, js, "t1", server=mc.url)
+        assert again["skipped"] == 8 and len(mc.prompts) == 8
+    out = root / "outputs" / "t1" / run_batch.safe_id(js[0]["id"])
+    assert len(list((out / "frames").glob("*.png"))) == 9
+    assert probe(out / "clip.mp4")["frames"] == 9
+    rec = json.loads((out / "job.json").read_text())
+    assert rec["status"] == "ok" and rec["resolved"]["width"] == 832
+
+
+def test_run_batch_records_failures_and_sharding(root, tmp_path):
+    js = jobs.make_jobs(_drawings(tmp_path, 1), ["a", "b", "c"], {}, [1], [jobs.parse_variant("base")], {"length": 5})
+    assert [j["prompt"] for j in run_batch.shard(js, "1/2")] == ["b"]
+    cfg = load_config("configs/infer.yaml")
+    with MockComfy(fail_prompts=2) as mc:
+        stats = run_batch.run(cfg, js, "t2", server=mc.url, retries=1)
+    assert stats["failed"] == 1 and stats["ok"] == 2
+    bad = json.loads((root / "outputs" / "t2" / run_batch.safe_id(js[0]["id"]) / "job.json").read_text())
+    assert bad["status"] == "error" and "boom" in bad["error"]
+
+
+def test_bad_image_size_rejected(root, tmp_path):
+    p = write_gray(tmp_path / "odd.png", np.ones((470, 830), np.float32))
+    cfg = load_config("configs/infer.yaml")
+    with pytest.raises(ValueError, match="divisible by 16"):
+        run_batch.resolve_job({"id": "x", "image": str(p), "prompt": "y", "seed": 1}, cfg)
+
+
+def test_chain_joins_segments(root, tmp_path):
+    d = _drawings(tmp_path, 1)[0]
+    shot = {"id": "shot1", "image": d["image"], "seed": 3, "length": 9,
+            "segments": [{"prompt": "a"}, {"prompt": "b", "length": 5}]}
+    cfg = load_config("configs/infer.yaml")
+    with MockComfy() as mc:
+        out = chain.run_shot(cfg, shot, mc.url)
+        assert mc.uploads == 2
+    assert probe(out)["frames"] == 9 + 5 - 1
+
+
+def test_finalize_helpers():
+    frames = [np.full((4, 4, 3), i, np.uint8) for i in range(10)]
+    on2 = finalize.on_ns(frames, 2)
+    assert [f[0, 0, 0] for f in on2] == [0, 0, 2, 2, 4, 4, 6, 6, 8, 8]
+    loop = finalize.loop_crossfade(frames, 3)
+    assert len(loop) == 7 and loop[0][0, 0, 0] == 3
+    up = finalize.upscale([np.zeros((10, 20, 3), np.uint8)], 64, 64)
+    assert up[0].shape == (64, 64, 3) and up[0][0, 0, 0] == 255  # letterboxed on white
+
+
+def test_jobs_cli_from_manifest(root, tmp_path):
+    ds = _drawings(tmp_path, 3)
+    rows = [{"id": d["id"], "split": s, "normalized": {"480p": {"gray": d["image"]}}}
+            for d, s in zip(ds, ["val", "val", "test"], strict=True)]
+    write_jsonl(root / "data" / "manifest.jsonl", rows)
+    out = tmp_path / "j.jsonl"
+    jobs.main(["--split", "val", "--prompts", "configs/prompts/eval.yaml", "--seeds", "1-2",
+               "--variant", "base", "--out", str(out)])
+    js = read_jsonl(out)
+    assert len(js) == 2 * 5 * 2 and len({j["id"] for j in js}) == len(js)

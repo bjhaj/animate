@@ -1,0 +1,7 @@
+# High-quality settings for showcase renders (S7). Slower: use for chosen drawings/prompts only.
+extends: infer.yaml
+
+defaults:
+  size: 720p
+  unet: wan2.1_i2v_720p_14B_bf16.safetensors
+  steps: 40

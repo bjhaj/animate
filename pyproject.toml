@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "animate"
+version = "0.1.0"
+description = "Personalized image-to-video for hand-drawn ink animation (Wan 2.1 I2V + style LoRA)"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy",
+  "opencv-python-headless",
+  "pillow",
+  "scikit-image",
+  "scipy",
+  "pyyaml",
+  "requests",
+  "tomli; python_version < '3.11'",
+]
+
+[project.optional-dependencies]
+# GPU-side metrics (DINOv2, CLIP, RAFT) and plotting. Installed on Sol.
+gpu = ["torch", "torchvision", "transformers>=4.45,<5", "matplotlib"]
+dev = ["pytest", "ruff"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E501"]

@@ -1,0 +1,11 @@
+# Fixed motion prompts for the eval / val sets. Same list for every method, so results compare.
+# `default` applies to every drawing; `by_drawing` (keyed by manifest id) replaces it for that drawing.
+# Write prompts as motion only; the trigger + "black ink drawing" prefix is added by configs/infer.yaml.
+default:
+  - "the subject breathes slowly, small natural movement"         # subtle
+  - "the subject slowly turns their head to the left"             # medium
+  - "a gust of wind blows through, hair and clothes flutter"      # secondary motion
+  - "the subject moves energetically, a large expressive motion"  # large
+  - "the camera slowly pushes in"                                 # camera only
+
+by_drawing: {}

@@ -1,0 +1,17 @@
+# Evaluation: python -m animate.evaluation.run_eval --config configs/eval.yaml --batch-dir <outputs/batch> --name <name>
+extends: paths.yaml
+
+corpus:                     # reference set for "looks like the artist's hand"
+  splits: [train]
+  size: 480p
+  variant: gray
+  max_images: 400
+
+metrics:
+  frame_stride: 2           # evaluate every 2nd frame (style/stroke); flow uses consecutive frames
+  stroke_every: 8           # stroke stats on every 8th frame (skeletonize is slow-ish)
+  ink_threshold: 0.5
+  topk: 5
+  device: cuda
+  dino_model: facebook/dinov2-base
+  clip_model: openai/clip-vit-large-patch14

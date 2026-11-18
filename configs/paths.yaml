@@ -1,0 +1,16 @@
+# Shared paths. Everything heavy lives under ANIMATE_ROOT (default /scratch/$USER/animate).
+paths:
+  root: ${ANIMATE_ROOT}
+  data: ${ANIMATE_ROOT}/data
+  manifest: ${ANIMATE_ROOT}/data/manifest.jsonl
+  models: ${ANIMATE_ROOT}/models
+  runs: ${ANIMATE_ROOT}/runs
+  outputs: ${ANIMATE_ROOT}/outputs
+
+tools:
+  # Installed by slurm/setup_env.sh (home dir, so scratch purges don't delete them).
+  musubi: ${MUSUBI_DIR:-${HOME}/animate-tools/musubi-tuner}
+  comfyui: ${COMFYUI_DIR:-${HOME}/animate-tools/ComfyUI}
+
+# Style trigger shared by training captions and inference prompts.
+trigger: baazink style
