@@ -25,8 +25,13 @@ for a in "$@"; do
   esac
 done
 
+# Sol nodes failed to reach HF's Xet storage (cas-server.xethub.hf.co) on Nov 18 2026; plain HTTPS
+# works. Set HF_HUB_DISABLE_XET=0 to try Xet again.
+export HF_HUB_DISABLE_XET="${HF_HUB_DISABLE_XET:-1}"
+export HF_HUB_ENABLE_HF_TRANSFER=0
+
 python - "$ANIMATE_ROOT/models" "$WITH_720P" "$WITH_WAN22" "$ONLY_WAN22" <<'PY'
-import os, shutil, sys
+import os, shutil, sys, time
 from huggingface_hub import hf_hub_download
 
 models, with720, with22, only22 = sys.argv[1], sys.argv[2] == "1", sys.argv[3] == "1", sys.argv[4] == "1"
@@ -58,10 +63,21 @@ for repo, name, sub in files:
     if os.path.exists(dst) and os.path.getsize(dst) > 0:
         print("have", dst); continue
     os.makedirs(os.path.dirname(dst), exist_ok=True)
-    print("download", repo, name, flush=True)
-    p = hf_hub_download(repo, name)
-    shutil.copy(p, dst + ".part"); os.replace(dst + ".part", dst)
-    os.remove(os.path.realpath(p))  # don't keep a second copy in the HF cache
+    # Download into a staging dir on the same filesystem, then rename: no 2nd copy, and partial
+    # downloads resume on retry/rerun.
+    stage = os.path.join(models, ".download_staging")
+    for attempt in range(1, 6):
+        try:
+            print(f"download {repo} {name} (attempt {attempt})", flush=True)
+            p = hf_hub_download(repo, name, local_dir=stage)
+            break
+        except Exception as e:  # network hiccups: back off and resume
+            print(f"  failed: {type(e).__name__}: {str(e)[:300]}", flush=True)
+            if attempt == 5:
+                raise
+            time.sleep(30 * attempt)
+    os.replace(p, dst)
     print("  ->", dst, f"{os.path.getsize(dst)/1e9:.1f} GB", flush=True)
+shutil.rmtree(os.path.join(models, ".download_staging"), ignore_errors=True)
 PY
 du -sh "$ANIMATE_ROOT/models"/*
