@@ -22,10 +22,10 @@ mkdir -p "$ANIMATE_TOOLS"
 mkdir -p "$ANIMATE_ROOT"/{data/raw,models/{diffusion_models,text_encoders,clip_vision,vae,loras,musubi},runs,outputs,comfy_input}
 
 echo "== env: animate"
-if conda env list | grep -qE '^animate\s'; then
-  "$MAMBA" env update -n animate -f "$REPO/environment.yml"
+if env_exists animate; then
+  echo "env animate exists; to rebuild from scratch: rm -rf $CONDA_ENVS_DIRS/animate"
 else
-  "$MAMBA" env create -f "$REPO/environment.yml"
+  "$MAMBA" env create -y -p "$CONDA_ENVS_DIRS/animate" -f "$REPO/environment.yml"
 fi
 activate animate
 pip install -e "$REPO[gpu,dev]"
@@ -41,8 +41,8 @@ pip install -e "$MUSUBI_DIR"
 accelerate config default --mixed_precision bf16 >/dev/null 2>&1 || true
 
 echo "== env: comfyui"
-if ! conda env list | grep -qE '^comfyui\s'; then
-  "$MAMBA" create -y -n comfyui -c conda-forge python=3.11 pip git
+if ! env_exists comfyui; then
+  "$MAMBA" create -y -p "$CONDA_ENVS_DIRS/comfyui" -c conda-forge python=3.11 pip git
 fi
 activate comfyui
 pip install torch==2.6.0 torchvision==0.21.0 torchaudio==2.6.0 --extra-index-url "$TORCH_INDEX"

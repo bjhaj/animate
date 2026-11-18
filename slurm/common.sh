@@ -53,21 +53,41 @@ load_mamba() {
     echo "error: no conda/mamba found. Run 'module spider mamba' (or conda/miniforge) and set SOL_MAMBA_MODULE" >&2
     return 1
   fi
+  # Sol's mamba module (2.9, Nov 2026) sets CONDA_ENVS_PATH; mamba aborts if CONDA_ENVS_DIRS is
+  # also set. We want ours (on scratch), so drop the module's.
+  unset CONDA_ENVS_PATH
   # Prefer mamba (faster solver) but fall back to conda for env creation.
   MAMBA="$(command -v mamba || command -v conda)"
   export MAMBA
 }
 
-activate() {  # activate <env-name>
-  load_mamba
-  # conda's activate scripts reference unset vars, so relax `set -u` while activating.
+env_exists() {  # env_exists <env-name>
+  [[ -d "$CONDA_ENVS_DIRS/$1/conda-meta" ]]
+}
+
+activate() {  # activate <env-name>; fails loudly if the env isn't really active afterwards
+  load_mamba || return 1
+  if ! env_exists "$1"; then
+    echo "error: conda env '$1' not found in $CONDA_ENVS_DIRS (run: sbatch slurm/setup_env.sh)" >&2
+    return 1
+  fi
+  # conda/mamba activate scripts reference unset vars, so relax `set -u` while activating.
   local had_u=0; [[ $- == *u* ]] && had_u=1; set +u
-  # Sol's docs use `source activate`; fall back to conda activate.
+  # mamba 2.x is standalone (no conda binary); try its hook first, then conda's, then `source activate`.
   # shellcheck disable=SC1091
-  source activate "$1" 2>/dev/null || { eval "$(conda shell.bash hook)" && conda activate "$1"; }
-  local rc=$?
+  { command -v mamba >/dev/null 2>&1 && eval "$(mamba shell hook --shell bash 2>/dev/null)" && mamba activate "$1"; } 2>/dev/null \
+    || { command -v conda >/dev/null 2>&1 && eval "$(conda shell.bash hook)" && conda activate "$1"; } 2>/dev/null \
+    || source activate "$1" 2>/dev/null
   [[ $had_u == 1 ]] && set -u
-  return $rc
+  if [[ "${CONDA_PREFIX:-}" != "$CONDA_ENVS_DIRS/$1" ]]; then
+    # Last resort that always works: put the env's bin first on PATH.
+    export PATH="$CONDA_ENVS_DIRS/$1/bin:$PATH" CONDA_PREFIX="$CONDA_ENVS_DIRS/$1"
+  fi
+  if [[ "$(command -v python)" != "$CONDA_ENVS_DIRS/$1/bin/python" ]]; then
+    echo "error: activating '$1' failed (python is $(command -v python))" >&2
+    return 1
+  fi
+  echo "env: $1 ($CONDA_PREFIX)"
 }
 
 free_port() {
