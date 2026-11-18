@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH -J animate-train
-#SBATCH -p general
+#SBATCH -p public
 #SBATCH -q public
 #SBATCH -G a100:1
 #SBATCH -c 16

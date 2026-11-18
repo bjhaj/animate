@@ -21,7 +21,7 @@ LoRA trained by **~Nov 30, 2026**.
 | S7 showcase | `infer/finalize.py`, `pick_sheet.py`, `chain.py`, `configs/infer_720p.yaml` | helpers | first finished piece |
 
 ## Unverified assumptions — check these first, in this order
-1. ✅ **Sol scheduler names, verified Nov 18:** partitions `general` (GPU, 14 d) / `htc` (default, 4 h),
+1. ✅ **Sol scheduler names, verified Nov 18:** partitions `public` (GPU, 7 d; `general` is private-owned nodes only since May 2026) / `htc` (default, 4 h),
    QOS `public`, `-G a100:1`, and `module load mamba` provides conda/mamba (`slurm/common.sh: load_mamba`
    tries it first). The user has two accounts (`grp_pturaga…` and a `class_cse…` one limited to QOS
    `class`); if a job is rejected for the account, `export SBATCH_ACCOUNT=<full grp_ account name>`.

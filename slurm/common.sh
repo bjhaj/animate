@@ -30,7 +30,7 @@ mkdir -p "$REPO/slurm/logs" "$ANIMATE_ROOT" "$ANIMATE_TOOLS" "$CONDA_ENVS_DIRS" 
   "$HF_HOME" "$TORCH_HOME" "$PIP_CACHE_DIR" "$TRITON_CACHE_DIR"
 
 # --- Sol specifics ---
-# Verified Nov 18 2026: `module load mamba` provides conda/mamba; partitions general (GPU, 14d) / htc (4h, default), QOS public, gres gpu:a100.
+# Verified Nov 18 2026: `module load mamba` provides conda/mamba; partitions public (GPU, 7d; "general" is private-only since May 2026) / htc (4h, default), QOS public, gres gpu:a100.
 # If jobs are rejected for the account, export SBATCH_ACCOUNT=<your grp_ account> in ~/.bashrc
 # (sbatch reads it automatically).
 export SOL_LOGIN_HOST="${SOL_LOGIN_HOST:-sol.asu.edu}"
