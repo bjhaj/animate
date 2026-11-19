@@ -104,8 +104,10 @@ start_comfy() {
   (
     activate comfyui
     cd "$COMFYUI_DIR"
+    # Extra ComfyUI flags, e.g. COMFY_ARGS="--highvram" sbatch slurm/comfy_interactive.sbatch
+    # shellcheck disable=SC2086
     exec python main.py --listen "$listen" --port "$port" --disable-auto-launch \
-      --output-directory "$outdir" --input-directory "$ANIMATE_ROOT/comfy_input"
+      --output-directory "$outdir" --input-directory "$ANIMATE_ROOT/comfy_input" ${COMFY_ARGS:-}
   ) > "$REPO/slurm/logs/comfy-${SLURM_JOB_ID:-local}-${port}.log" 2>&1 &
   COMFY_PID=$!
   export COMFY_PID

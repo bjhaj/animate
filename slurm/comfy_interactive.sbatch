@@ -9,6 +9,7 @@
 #SBATCH -o slurm/logs/%x-%j.out
 # ComfyUI UI on a GPU node, for tuning settings by hand.
 #   sbatch slurm/comfy_interactive.sbatch && sleep 60 && cat slurm/logs/animate-comfy-<jobid>.out
+#   Extra ComfyUI flags: COMFY_ARGS="--highvram" sbatch slurm/comfy_interactive.sbatch
 # The log prints the ssh tunnel command; run it on your laptop, then open http://localhost:8188
 # Load comfy/workflows/wan21_i2v_lora.api.json by dragging it onto the canvas. When happy, use
 # Workflow > Export (API) and commit the file back to comfy/workflows/ (keep the node titles!).
