@@ -20,6 +20,21 @@ LoRA trained by **~Nov 30, 2026**.
 | S6 eval | `evaluation/*` | CPU metrics; DINOv2/CLIP/RAFT wrappers smoke-tested on CPU | run on real batches |
 | S7 showcase | `infer/finalize.py`, `pick_sheet.py`, `chain.py`, `configs/infer_720p.yaml` | helpers | first finished piece |
 
+## Where things stand on Sol (Nov 18 2026)
+- Repo cloned to `/scratch/bjhaj/animate/repo`; `setup_env.sh` completed (envs `animate` + `comfyui`,
+  musubi-tuner, ComfyUI under `/scratch/bjhaj/animate/tools`).
+- Wan 2.2 weights downloaded with `--only-wan22` (2 fp8 experts, umT5 fp8, VAE). **Wan 2.1 weights not
+  downloaded yet** (needed for LoRA training/S4-S5): `sbatch slurm/download_models.sh`.
+- First ComfyUI start crashed: torch 2.6 too old for current ComfyUI (`comfy_kitchen` custom_op
+  `infer_schema` error). Fix committed (comfyui env → torch 2.9.1 cu126); the existing env needs the
+  manual upgrade: `source slurm/common.sh && activate comfyui && pip install torch==2.9.1
+  torchvision==0.24.1 torchaudio==2.9.1 --extra-index-url https://download.pytorch.org/whl/cu126`.
+- **Immediate goal:** a quick Wan 2.2 zero-shot one-shot in the ComfyUI UI
+  (`sbatch slurm/comfy_interactive.sbatch`, tunnel from the laptop, built-in Wan 2.2 I2V template).
+- `check_env.sbatch` has not been run. Login-node lessons: HF Xet downloads fail from Sol (disabled);
+  Sol's mamba module sets `CONDA_ENVS_PATH` (unset in `common.sh`); GPU partition is `public`.
+- The user wants everything on `/scratch/bjhaj`, and output quality (cool finished pieces) over rigor.
+
 ## Unverified assumptions — check these first, in this order
 1. ✅ **Sol scheduler names, verified Nov 18:** partitions `public` (GPU, 7 d; `general` is private-owned nodes only since May 2026) / `htc` (default, 4 h),
    QOS `public`, `-G a100:1`, and `module load mamba` provides conda/mamba (`slurm/common.sh: load_mamba`
