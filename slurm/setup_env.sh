@@ -16,6 +16,10 @@ source slurm/common.sh
 MUSUBI_REF="${MUSUBI_REF:-main}"
 COMFY_REF="${COMFY_REF:-master}"
 TORCH_INDEX="https://download.pytorch.org/whl/cu124"
+# ComfyUI tracks recent PyTorch: torch 2.6 crashed current ComfyUI at import (comfy_kitchen custom ops,
+# Nov 18 2026). Its env gets a newer torch than the training env.
+COMFY_TORCH="${COMFY_TORCH:-torch==2.9.1 torchvision==0.24.1 torchaudio==2.9.1}"
+COMFY_TORCH_INDEX="${COMFY_TORCH_INDEX:-https://download.pytorch.org/whl/cu126}"
 
 load_mamba || exit 1
 mkdir -p "$ANIMATE_TOOLS"
@@ -45,7 +49,8 @@ if ! env_exists comfyui; then
   "$MAMBA" create -y -p "$CONDA_ENVS_DIRS/comfyui" -c conda-forge python=3.11 pip git
 fi
 activate comfyui
-pip install torch==2.6.0 torchvision==0.21.0 torchaudio==2.6.0 --extra-index-url "$TORCH_INDEX"
+# shellcheck disable=SC2086
+pip install $COMFY_TORCH --extra-index-url "$COMFY_TORCH_INDEX"
 if [[ ! -d "$COMFYUI_DIR/.git" ]]; then
   git clone https://github.com/comfyanonymous/ComfyUI.git "$COMFYUI_DIR"
 fi
@@ -53,6 +58,10 @@ git -C "$COMFYUI_DIR" fetch --all --tags -q
 git -C "$COMFYUI_DIR" checkout -q "$COMFY_REF"
 git -C "$COMFYUI_DIR" pull -q --ff-only 2>/dev/null || true
 pip install -r "$COMFYUI_DIR/requirements.txt"
+# Import check: catches torch/ComfyUI incompatibilities here instead of on a GPU node.
+# Warning only: setup runs on a CPU node, where ComfyUI may refuse to import for lack of a GPU.
+(cd "$COMFYUI_DIR" && python -c "import torch, comfy.utils; print('ComfyUI imports ok, torch', torch.__version__)") \
+  || echo "WARNING: ComfyUI import check failed (see traceback). A 'no GPU/NVIDIA driver' error is expected on CPU nodes; anything else is real."
 
 cat > "$COMFYUI_DIR/extra_model_paths.yaml" <<EOF
 animate:
