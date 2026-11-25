@@ -16,11 +16,38 @@ def list_images(folder: str | Path, recursive: bool = True) -> list[Path]:
     return sorted(p for p in it if p.suffix.lower() in IMAGE_EXTS and not p.name.startswith("."))
 
 
+def exif_orientation(path: str | Path) -> int:
+    """EXIF orientation tag (1 = upright). Phone photos often store rotation here, not in the pixels."""
+    try:
+        from PIL import Image
+
+        with Image.open(path) as im:
+            return int(im.getexif().get(0x0112, 1))
+    except Exception:
+        return 1
+
+
+def apply_orientation(img: np.ndarray, orientation: int) -> np.ndarray:
+    """Rotate/flip pixels so the image displays upright (EXIF orientation 1..8)."""
+    ops = {
+        2: lambda a: a[:, ::-1],
+        3: lambda a: a[::-1, ::-1],
+        4: lambda a: a[::-1],
+        5: lambda a: np.swapaxes(a, 0, 1),
+        6: lambda a: np.rot90(a, -1),
+        7: lambda a: np.rot90(a, 1)[::-1],
+        8: lambda a: np.rot90(a, 1),
+    }
+    return np.ascontiguousarray(ops[orientation](img)) if orientation in ops else img
+
+
 def read_gray(path: str | Path) -> np.ndarray:
-    """Read any image (8/16-bit, gray/RGB/RGBA) as float32 gray in [0, 1]. Alpha composites on white."""
+    """Read any image (8/16-bit, gray/RGB/RGBA) as float32 gray in [0, 1]. Alpha composites on white.
+    Honors EXIF orientation (IMREAD_UNCHANGED ignores it)."""
     img = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
     if img is None:
         raise FileNotFoundError(f"could not read image: {path}")
+    img = apply_orientation(img, exif_orientation(path))
     maxval = 65535.0 if img.dtype == np.uint16 else 255.0
     img = img.astype(np.float32) / maxval
     if img.ndim == 3:

@@ -96,3 +96,20 @@ def test_prep_pipeline_end_to_end(root):
     assert rows2[rows[1]["id"]]["caption"] == "a cat"
     assert {r["split"] for r in rows2.values()} <= {"train", "val", "test"}
     assert (root / "data" / "qa" / "prep_contact_sheet.png").exists()
+
+
+def test_read_gray_honors_exif_orientation(tmp_path):
+    from PIL import Image
+
+    from animate.common.images import read_gray
+
+    a = np.full((40, 60), 255, np.uint8)
+    a[:10, :20] = 0  # ink in the top-left corner of the stored pixels
+    p = tmp_path / "rot.jpg"
+    exif = Image.Exif()
+    exif[0x0112] = 6  # stored sideways; viewers rotate 90 deg clockwise
+    Image.fromarray(a).save(p, exif=exif, quality=100)
+    g = read_gray(p)
+    assert g.shape == (60, 40)  # displayed upright = portrait
+    # the 10x20 ink block, rotated clockwise, is now 20 tall x 10 wide in the top-right corner
+    assert g[:20, -10:].mean() < 0.2 and g[-20:, :10].mean() > 0.8
