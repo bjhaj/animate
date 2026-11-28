@@ -15,7 +15,7 @@ from animate.train import train, val_renders
 def test_train_commands(root):
     cfg = load_config("configs/train_main.yaml", {"train": {"num_processes": 2, "blocks_to_swap": 8}})
     lat, te = train.cache_commands(cfg)
-    assert "wan_cache_latents.py" in lat[1] and "--clip" in lat
+    assert "wan_cache_latents.py" in lat[1] and "--clip" in lat and "--i2v" in lat
     assert "--t5" in te
     cmd = train.train_command(cfg)
     s = " ".join(cmd)

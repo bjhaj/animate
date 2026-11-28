@@ -45,7 +45,7 @@ def cache_commands(cfg: dict) -> list[list[str]]:
     lat = ["python", str(musubi_script(musubi, "wan_cache_latents.py")),
            "--dataset_config", toml, "--vae", m["vae"]]
     if m["task"].startswith("i2v"):
-        lat += ["--clip", m["clip"]]
+        lat += ["--i2v", "--clip", m["clip"]]  # musubi docs/wan.md: I2V needs --i2v; Wan2.1 also --clip
     lat += [str(a) for a in cfg.get("extra_cache_args", [])]
     te = ["python", str(musubi_script(musubi, "wan_cache_text_encoder_outputs.py")),
           "--dataset_config", toml, "--t5", m["t5"], "--batch_size", str(t.get("te_cache_batch_size", 16))]
