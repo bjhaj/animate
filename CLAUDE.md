@@ -3,12 +3,13 @@
 Read `docs/design-doc.md` (what and why) and `docs/build-plan.md` (stories S0–S7) first.
 
 ## What this is
-One ink drawing + motion prompt → video, using Wan 2.1 I2V-14B with a style LoRA trained on Baaz's
-standalone ink drawings. **The goal is impressive finished pieces** (that's what the advisor cares
-about). The evaluation (base vs LoRA, headline metric: style drift across the clip) backs them up.
-LoRA trained by **~Nov 30, 2026**.
+One ink drawing + motion prompt → video, using **Wan 2.2 I2V-A14B** with a style LoRA trained on
+Baaz's standalone ink drawings, **on the low-noise expert only** (decided Nov 28; Wan 2.1 was the
+original plan, see `docs/motion-strategies.md`). **The goal is impressive finished pieces** (that's
+what the advisor cares about). The evaluation (Wan 2.2 base vs Wan 2.2 + LoRA, headline metric:
+style drift across the clip) backs them up. LoRA trained by **~Nov 30, 2026**.
 
-## Status (written on a Mac, Nov 17 2026; 37 CPU tests pass)
+## Status by story (originally written Nov 17; see "Where things stand" for current state)
 | Story | Code | Verified locally | Still needs Sol |
 |---|---|---|---|
 | S0 scaffold | done | pytest, ruff | — |
@@ -20,20 +21,39 @@ LoRA trained by **~Nov 30, 2026**.
 | S6 eval | `evaluation/*` | CPU metrics; DINOv2/CLIP/RAFT wrappers smoke-tested on CPU | run on real batches |
 | S7 showcase | `infer/finalize.py`, `pick_sheet.py`, `chain.py`, `configs/infer_720p.yaml` | helpers | first finished piece |
 
-## Where things stand on Sol (Nov 18 2026)
-- Repo cloned to `/scratch/bjhaj/animate/repo`; `setup_env.sh` completed (envs `animate` + `comfyui`,
-  musubi-tuner, ComfyUI under `/scratch/bjhaj/animate/tools`).
-- Wan 2.2 weights downloaded with `--only-wan22` (2 fp8 experts, umT5 fp8, VAE). **Wan 2.1 weights not
-  downloaded yet** (needed for LoRA training/S4-S5): `sbatch slurm/download_models.sh`.
-- First ComfyUI start crashed: torch 2.6 too old for current ComfyUI (`comfy_kitchen` custom_op
-  `infer_schema` error). Fix committed (comfyui env → torch 2.9.1 cu126); the existing env needs the
-  manual upgrade: `source slurm/common.sh && activate comfyui && pip install torch==2.9.1
-  torchvision==0.24.1 torchaudio==2.9.1 --extra-index-url https://download.pytorch.org/whl/cu126`.
-- **Immediate goal:** a quick Wan 2.2 zero-shot one-shot in the ComfyUI UI
-  (`sbatch slurm/comfy_interactive.sbatch`, tunnel from the laptop, built-in Wan 2.2 I2V template).
-- `check_env.sbatch` has not been run. Login-node lessons: HF Xet downloads fail from Sol (disabled);
-  Sol's mamba module sets `CONDA_ENVS_PATH` (unset in `common.sh`); GPU partition is `public`.
-- The user wants everything on `/scratch/bjhaj`, and output quality (cool finished pieces) over rigor.
+## Where things stand (Nov 28 2026)
+**Working on Sol:**
+- Envs, ComfyUI and musubi are set up under `/scratch/bjhaj/animate`.
+- Weights downloaded: Wan 2.1 I2V bf16 (+ musubi .pth files), Wan 2.2 fp8 experts, Lightx2v 4-step LoRAs.
+- ComfyUI UI via tunnel: `docs/comfy-on-sol.md`.
+- Prep on 73 real drawings (phone photos; EXIF rotation handled).
+- musubi training end to end. The Wan 2.1 debug run took 60 steps at 6.3 s/it on an A100; its LoRA
+  loads in ComfyUI (480 patches, no key warnings).
+
+**Lessons:**
+- accelerate must use `configs/accelerate.yaml`: a stray `$HF_HOME/accelerate/default_config.yaml`
+  with `use_cpu: true` put training on the CPU.
+- The user's `HF_HOME` is `/scratch/bjhaj/hf`, set in their bashrc.
+
+**Decision (Nov 28):** base model → **Wan 2.2**, style LoRA on the **low-noise expert only**
+(timesteps 0–900). Why: Wan 2.1 turned motion prompts into camera drift, and a 60-step full-range
+Wan 2.1 LoRA cut figure motion to about ¼. Evidence and details: `docs/motion-strategies.md`.
+
+**Next (not done yet):**
+1. Download the **fp16 Wan 2.2 low-noise expert** for training (musubi can't train fp8_scaled).
+2. Training config: `task: i2v-A14B`, the low-noise DiT, `min/max_timestep 0/900`,
+   `preserve_distribution_shape`; flow shift 3 vs 5 still open. Re-cache latents with `--i2v`,
+   without `--clip`.
+3. Rebuild `comfy/workflows/wan22_i2v.api.json` from the official template (Lightx2v + a LoRA node on the
+   low-noise branch only). The runner currently refuses LoRAs for Wan 2.2.
+4. Debug run → A/B test (480×832, a walking prompt, strength 0 vs 1, same seed) → main run.
+
+**Superseded:** `configs/train_main.yaml` (`main_r32_lo`, Wan 2.1 low-noise) never ran.
+
+Other notes:
+- The user drives Sol by hand and pastes output. There's no Claude session on Sol.
+- Everything stays on `/scratch/bjhaj`.
+- Output quality beats rigor.
 
 ## Unverified assumptions — check these first, in this order
 1. ✅ **Sol scheduler names, verified Nov 18:** partitions `public` (GPU, 7 d; `general` is private-owned nodes only since May 2026) / `htc` (default, 4 h),
@@ -55,13 +75,13 @@ LoRA trained by **~Nov 30, 2026**.
 6. **Compute-node internet**: eval downloads DINOv2/CLIP/RAFT weights on first use. If GPU nodes are
    offline, pre-fetch on the login node with `HF_HOME` set the same (see `slurm/common.sh`).
 
-## Wan 2.2 zero-shot (quick look, no training)
-`comfy/workflows/wan22_i2v.api.json` + `configs/infer_wan22.yaml`: Wan 2.2 I2V-A14B with the two fp8
-experts (high-noise first `switch_frac` of steps, low-noise the rest), mirroring ComfyUI's native
-template. Base model only; the runner raises if a job asks for a LoRA. Weights:
-`bash slurm/download_models.sh --only-wan22` (~30 GB; reuses the 2.1 text encoder + VAE).
-Unverified: the Comfy-Org/Wan_2.2_ComfyUI_Repackaged filenames and the sampler defaults.
-Quickest manual alternative: ComfyUI UI → Workflow → Browse Templates → Video → Wan 2.2 I2V.
+## Wan 2.2 in ComfyUI
+- For hand work, use the official template (UI → Browse Templates → Video → Wan 2.2 14B I2V). All its
+  models, including the Lightx2v 4-step LoRAs, are on Sol.
+- Prompts from the first zero-shot session are on the Mac in `~/applied_project/wan22_zeroshot/prompts.md`.
+  Prompt wording matters a lot.
+- The repo's `wan22_i2v.api.json` was hand-written and has no Lightx2v. Rebuild it from the template
+  (next step 3 above).
 
 ## Everything on /scratch (user requirement)
 All project files live under `/scratch/$USER/animate/` (= `/scratch/bjhaj/animate`), never `$HOME`:

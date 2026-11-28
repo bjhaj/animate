@@ -1,6 +1,55 @@
 # Keeping motion: LoRA training strategies
 
-Last updated Nov 28 2026. This doc lists the options; nothing here is decided until it has been tested.
+Last updated Nov 28 2026.
+
+## Decision (Nov 28): Wan 2.2, style LoRA on the low-noise expert only
+
+The base model is **Wan 2.2 I2V-A14B**, not Wan 2.1. The style LoRA trains on the **low-noise expert
+only** (timesteps 0–900, musubi's documented I2V split). The high-noise expert, which lays out
+composition and motion, is never trained, so the style LoRA can't damp motion. Any later motion
+LoRA (Strategy B or C below) goes on the high-noise expert. Base-vs-LoRA comparisons are
+Wan 2.2 vs Wan 2.2 + LoRA.
+
+Open choices: training flow shift (3, or 5 = the official Wan 2.2 I2V value); whether the final pieces use the
+Lightx2v 4-step LoRAs (if so, every LoRA test uses them too).
+
+## Finding: Wan 2.1 doesn't animate the drawings (Nov 27–28)
+
+Evidence so far: one drawing (`old_man_cane`), a handful of prompts, a few seeds. Motion was measured
+from the rendered frames: **camera drift** = global shift by phase correlation; **figure motion** =
+mean frame difference that remains after removing that shift.
+
+1. **Wan 2.1 turns motion prompts into camera drift.** With a prompt for a side-on walk from left
+   to right, base Wan 2.1 (LoRA strength 0, 832×480, 81 frames, seed 1) tilted the camera down
+   about 92 px and moved the arm and cane a little. The man never walked. As prompts got more complex
+   (walk, cane, step, direction), Wan 2.1 followed less of them. A rewritten prompt produced some
+   figure motion, but still weak.
+2. **Wan 2.2 follows the same kind of prompt.** On the same drawing with similar prompts, Wan 2.2 (Lightx2v 4-step,
+   640×640) produced real figure motion: motion uneven across the frame (median 11 px, 90th
+   percentile 29 px first→last), not a uniform camera slide.
+3. **A LoRA on our synthetic clips damps motion, quickly.** The Wan 2.1 debug LoRA (60 steps,
+   12 clips, all timesteps) at strength 1.0 against strength 0, same seed and settings:
+
+   | | LoRA 0 | LoRA 1.0 |
+   |---|---|---|
+   | Camera drift by frame 80 | 92 px | 45 px |
+   | Figure motion after removing drift (frame 80) | 0.18 | 0.05 (about ¼) |
+
+   A full-range 3000-step run would very likely have frozen the figures. This is the main reason
+   for training only the low-noise expert.
+
+**Caveats:** the Wan 2.1 runs had worse framing (a portrait drawing cropped to its torso in
+832×480) and no Lightx2v, so some of the gap may be the setup. For the report, rerun 3–5
+drawings × the same prompts on both models with matched framing (480×832 for portrait), headless,
+and report camera drift and figure motion per clip.
+
+Artifacts (on the Mac): `~/applied_project/comfy_output/side_by_side_strength0_vs_1.mp4`,
+`debug_lora_strength{0,1}.mp4`, and the frames in `animate/` (the workflow is embedded in each PNG).
+
+---
+
+The strategies below were written before this decision. A is now "Wan 2.2 low-noise only"; B and C
+become motion LoRAs on the high-noise expert.
 
 ## The problem
 
@@ -44,7 +93,15 @@ so it can't learn to suppress it.
 - **Risk:** the style effect may be weaker than with full-range training. The LoRA weights still
   apply at every step during generation, so behaviour at the high-noise steps (where it wasn't
   trained) needs checking.
-- **Status:** recommended as the safe deliverable for Nov 30.
+- **Status:** **chosen, in its Wan 2.2 form (Nov 28).** On Wan 2.2 the risk above goes away: the
+  LoRA loads only on the low-noise expert, which only runs during the low-noise steps. What it needs:
+  - the **fp16 low-noise expert** for training (musubi can't train on the fp8_scaled files ComfyUI
+    uses);
+  - `task: i2v-A14B` and the low-noise model as the DiT;
+  - latents re-cached with `--i2v` and without `--clip` (Wan 2.2 has no CLIP image encoder);
+  - the Wan 2.2 workflow rebuilt from the official template, with a LoRA node on the low-noise branch only.
+
+  The Wan 2.1 `main_r32_lo` config is superseded and never ran.
 
 ## Strategy B: self-distillation from Wan 2.2 zero-shot
 

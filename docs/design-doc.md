@@ -3,6 +3,8 @@
 Nov 17, 2026 · @Baaz
 
 > **Revision, Nov 17, 2026:** The project moved from keyframe inbetweening (first + last frame → video) to image-to-video (one drawing + a text prompt → video). The reason: the corpus is all standalone drawings, and I2V needs only one drawing per shot.
+>
+> **Revision, Nov 28, 2026:** The base model moved from Wan 2.1 I2V-14B to **Wan 2.2 I2V-A14B**, with the style LoRA trained on the **low-noise expert only**. Wan 2.1 turned complex motion prompts on ink drawings into camera drift instead of figure motion, and a 60-step Wan 2.1 LoRA trained on our synthetic clips cut figure motion to about a quarter. Details: `docs/motion-strategies.md`.
 
 ## Overview
 
@@ -82,12 +84,12 @@ The corpus is collected, and it is all **standalone drawings** (no drawn sequenc
 
 ## Model
 
-**Recommendation:** adapt **Wan 2.1 I2V-14B** with LoRA as the main model. The base model used zero-shot is the main baseline.
+**Decision (Nov 28):** adapt **Wan 2.2 I2V-A14B** with a LoRA on its **low-noise expert only**. The same model used zero-shot is the main baseline. (The original plan was Wan 2.1 I2V-14B; see the revision note and `docs/motion-strategies.md`.)
 
 | Option | What it is | Why it matters here | Role |
 | --- | --- | --- | --- |
-| Wan 2.1 I2V-14B (Alibaba Tongyi Wanxiang) | Image-to-video model, Apache 2.0, 480p and 720p variants | Takes exactly our input, one image plus a prompt. Open weights and an open training framework make LoRA practical. | **Main model, LoRA-adapted; zero-shot as baseline** |
-| [Wan 2.2 I2V-A14B](https://www.runcomfy.com/trainer/ai-toolkit/wan-2-2-i2v-14b-lora-training) | Two-expert image-to-video model (high-noise and low-noise) | Better quality, but needs two LoRAs | **Upgrade path** |
+| [Wan 2.2 I2V-A14B](https://www.runcomfy.com/trainer/ai-toolkit/wan-2-2-i2v-14b-lora-training) | Two-expert image-to-video model: a high-noise expert (layout, motion) and a low-noise expert (detail) | Follows complex motion prompts on ink drawings; the expert split lets a style LoRA leave motion untouched | **Main model; style LoRA on the low-noise expert; zero-shot as baseline** |
+| Wan 2.1 I2V-14B (Alibaba Tongyi Wanxiang) | Single-model image-to-video, Apache 2.0, 480p and 720p | Original choice. In tests it turned complex motion prompts into camera drift, and a LoRA on it damped motion. | **Dropped (Nov 28); kept as the motivating experiment** |
 | Wan 2.2 TI2V-5B | Smaller text-and-image-to-video model | Much cheaper to train and run | Fallback if 14B is too slow on Sol |
 | HunyuanVideo-I2V | Image-to-video on a different backbone | Same LoRA recipe, different model | Fallback if Wan training stalls |
 
@@ -95,13 +97,13 @@ The corpus is collected, and it is all **standalone drawings** (no drawn sequenc
 
 **Adaptation plan**
 
-- LoRA on the attention and linear layers of the Wan DiT. The VAE, text encoder, and image encoder stay frozen.
+- LoRA on the attention and linear layers of the Wan 2.2 **low-noise expert only**, trained on timesteps 0–900 (Wan 2.2's official I2V split). The high-noise expert, which decides motion, stays untouched, as do the VAE and text encoder.
 - Rank 16 to 32 to start. Smaller is safer with a small corpus because it overfits less.
 - Prompts have a trigger token plus the motion, e.g. "baazink style, black ink drawing, she turns her head left". Style turns on through the trigger token and the LoRA, and motion comes from the rest of the prompt.
 - Save a checkpoint every N steps and render a fixed set of val drawing + prompt pairs at each one. Watch both line quality and motion, so we catch overfitting and frozen motion.
 - If the 14B model is too slow on available GPUs, train at 480p and infer at 720p, or move to TI2V-5B.
 
-**Upgrade path: Wan 2.2.** I'm starting with Wan 2.1 because it is one model with one LoRA, which is simpler to train. Wan 2.2 I2V-A14B splits denoising between a high-noise expert (layout and motion) and a low-noise expert (fine detail), so it needs two LoRAs and roughly twice the training. Once the 2.1 pipeline works end to end, try 2.2. Start by training only the low-noise LoRA, since line quality is mostly fine detail.
+**Why Wan 2.2, low-noise only.** Wan 2.2 I2V-A14B splits denoising between a high-noise expert (layout and motion, timesteps 900–1000 for I2V) and a low-noise expert (fine detail, 0–900). Line quality is fine detail, so the style LoRA goes on the low-noise expert only. That costs the same as one Wan 2.1 run, and it can't damp motion, because it never touches the expert that makes motion. A separate motion LoRA (self-distillation or self-filmed line-art footage, `docs/motion-strategies.md`) would go on the high-noise expert if needed.
 
 ## Where it runs
 
@@ -113,7 +115,7 @@ All training and batch inference run on **Sol**, ASU's supercomputer. Code lives
 - Inference and evaluation: single-GPU Slurm jobs, one per batch of drawing + prompt pairs.
 - Interactive debugging: a short interactive GPU session or a Sol Jupyter session, for small tests only.
 
-**ComfyUI setup on Sol.** One ComfyUI install lives in the conda env, with its model folders pointed at `/scratch/$USER/animate/models/`. The interactive and batch modes both use it (see System architecture). Start from ComfyUI's native Wan 2.1 I2V workflow and add a LoRA loader node. Before the first full training run, load a test LoRA checkpoint in ComfyUI to make sure its format loads.
+**ComfyUI setup on Sol.** One ComfyUI install lives in the conda env, with its model folders pointed at `/scratch/$USER/animate/models/`. The interactive and batch modes both use it (see System architecture). Start from ComfyUI's native Wan 2.2 I2V workflow (with the Lightx2v 4-step LoRAs) and add a LoRA loader on the low-noise branch only. Before the first full training run, load a test LoRA checkpoint in ComfyUI to make sure its format loads.
 
 **Storage layout on Sol**
 
@@ -147,9 +149,9 @@ The main test: on held-out drawings, run each method with the same prompts and s
 
 **Methods compared**
 
-1. Wan 2.1 I2V, zero-shot (LoRA strength 0)
-2. Wan 2.1 I2V + my LoRA (ours)
-3. Optional: a second zero-shot I2V model (e.g. Wan 2.2 or HunyuanVideo-I2V), for context
+1. Wan 2.2 I2V-A14B, zero-shot (LoRA strength 0)
+2. Wan 2.2 I2V-A14B + my low-noise style LoRA (ours)
+3. Motivating experiment, not a full comparison: Wan 2.1 I2V on the same drawings and prompts with matched framing, showing camera drift where Wan 2.2 produces figure motion
 
 **Metrics**
 
@@ -183,7 +185,7 @@ These are target dates, not official ones. The Thanksgiving week (Nov 26) is a g
 | The final pieces don't look impressive enough | Choose the strongest drawings and most striking motions early, refine them interactively in ComfyUI, and start the final pieces as soon as a usable checkpoint exists rather than waiting for the last one |
 | Wan 14B LoRA is too slow or memory-heavy on available Sol GPUs | Train at 480p, use gradient checkpointing, or switch to Wan 2.2 TI2V-5B or HunyuanVideo-I2V |
 | Sol queue waits delay runs | Submit long jobs early and overnight; keep a small debug config that fits short partitions |
-| A LoRA trained on stills freezes motion | Include warped clips, add line-art motion data, and watch the motion-amount metric on val renders |
+| A LoRA trained on stills freezes motion | **Seen on Wan 2.1** (60-step LoRA: figure motion cut to ~¼). Mitigated by training only Wan 2.2's low-noise expert; watch the motion-amount metric on val renders |
 | Base motion on ink line art is mushy, or prompts are ignored | Add line-art animation clips to training; simplify prompts |
 | Style drifts across chained clips | Keep clips shorter; consider re-anchoring with a fresh drawing mid-shot |
 | The LoRA overfits a small corpus | Lower rank, fewer steps, and choose the checkpoint from val renders |
