@@ -77,10 +77,69 @@ believable motion.
 also learns Wan 2.2's own artifacts and its idea of motion, and the result can't be better than the
 best zero-shot clips.
 
-## Strategy C: curated motion dataset
+## Strategy C: self-filmed footage converted to line art (motion LoRA)
 
-Under discussion. See the next section of the conversation / to be filled in once the approach is
-chosen.
+We film the motions we want and run every frame through a line-art filter. The result is a figure
+with real weight and timing, drawn as black lines on white. This is a machine version of
+rotoscoping (reference look: a-ha's *Take On Me*, *A Scanner Darkly*). The filter's slight flicker
+from frame to frame resembles hand-drawn line boil, which is a quality we want.
+
+This trains a **separate motion LoRA**, which is stacked at inference with the style LoRA from Strategy A.
+
+### Filming
+- **Shot list:** motions the showcase pieces need, e.g. a hunched walk leaning on a stick (a broom
+  handle works), a slow collapse to the knees and getting back up, shrugging a heavy bag higher on
+  the back, a blanket or rags over the shoulders with a fan blowing on it, a slow head turn while
+  breathing, sitting down and standing up. Optionally add effects (smoke, ink in water), filmed or
+  taken from Pexels/Pixabay.
+- **Setup:**
+  - One person, full body in frame.
+  - A **plain wall** behind, with even light and no hard shadows.
+  - The phone on a stand or stack of books, held **static**.
+  - 2–10 s per take, no cuts.
+- **Amount:** **20–30 takes** (an afternoon). Each take can yield several 33-frame clips, which
+  gives the 30–60 training clips we're targeting.
+- **Rights:** our own footage, so there are no licensing questions.
+
+### Conversion (to build: `data_prep/lineart_video.py`)
+1. Trim and resize to 480p (portrait or landscape to match the figure) at 16 fps.
+2. Convert each frame to line art. Candidates, to compare on one test clip first:
+   - **XDoG** (OpenCV only): bold, graphic-novel outlines, fast.
+   - **informative-drawings** (Chan et al., CVPR 2022): the most pen-sketch-like.
+   - **Anime2Sketch**: cleaner and thinner, more manga-like.
+3. Optionally smooth across frames if the flicker is too strong.
+4. Cut into 33-frame clips and write a caption `.txt` next to each.
+
+### Training
+- Captions get their **own trigger**, describing the motion: `handdrawn motion, a hunched man walks
+  slowly leaning on a cane`. Not `baazink style`: these aren't the artist's drawings.
+- Train on the **full timestep range**, since motion is the point. It's a shorter run than the style
+  LoRA, with fewer clips.
+- Feed the clips in through `data.extra_datasets` (dirs of MP4 + `.txt`), which already exists.
+- At inference, chain **two LoRA nodes**: style (Strategy A) + motion (this). Tune each strength
+  separately.
+
+### Cost and risks
+- **Cost:** about 1–1.5 days (an afternoon of filming, about half a day for the conversion script, then
+  automatic conversion and light vetting). About half the effort of Strategy B, because the content
+  is controlled up front instead of filtered after generation.
+- **Risks:**
+  - **The look is generic line art, not the artist's hatching.** Handled by keeping it a separate
+    LoRA stacked on the style LoRA.
+  - **The filter struggles on busy backgrounds**, which is why we use a plain wall.
+  - **The motion LoRA can pull toward a "filtered video" look** (thinner, cleaner lines). Handled
+    with LoRA strength.
+- **First step:** film one test clip, convert it with each filter locally, and compare before
+  filming the rest.
+
+### Other footage sources (not chosen, kept for reference)
+| Source | Notes |
+|---|---|
+| Mixamo + Blender Freestyle | Free mocap (old-man walks, cane walks, idles) rendered as clean line art from any angle. Stiffer motion. This is how the MixamoLine240 dataset was built. |
+| Pexels / Pixabay | Free to modify; best for effects (smoke, ink in water, cloth). Check the license for AI-training terms. |
+| Muybridge motion studies (1880s) | Public domain, plain grid backgrounds, but only 12–24 frames per sequence. |
+| Public-domain hand-drawn animation (McCay, Cohl) | Real ink-on-paper boil and timing, but cartoony motion. |
+| YouTube, films, anime, Kinetics-style research sets | Avoid: copyright or non-commercial licenses. |
 
 ---
 
