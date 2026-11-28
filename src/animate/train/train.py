@@ -91,6 +91,14 @@ def train_command(cfg: dict) -> list[str]:
         cmd.append("--fp8_base")
     if t.get("gradient_checkpointing"):
         cmd.append("--gradient_checkpointing")
+    # Timestep range (0 = clean, 1000 = pure noise). A style-only LoRA trains on the low-noise end so it
+    # learns line texture but never the high-noise steps where motion/layout are decided.
+    if t.get("min_timestep") is not None:
+        cmd += ["--min_timestep", str(int(t["min_timestep"]))]
+    if t.get("max_timestep") is not None:
+        cmd += ["--max_timestep", str(int(t["max_timestep"]))]
+    if t.get("preserve_distribution_shape"):
+        cmd.append("--preserve_distribution_shape")
     if int(t.get("blocks_to_swap", 0)) > 0:
         cmd += ["--blocks_to_swap", str(t["blocks_to_swap"])]
     cmd += [str(a) for a in cfg.get("extra_train_args", [])]

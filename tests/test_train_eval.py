@@ -133,3 +133,13 @@ def test_accelerate_uses_repo_config():
 
     assert train.ACCELERATE_CONFIG.is_file()
     assert "use_cpu: false" in train.ACCELERATE_CONFIG.read_text()
+
+
+def test_timestep_range_flags(root):
+    from pathlib import Path
+
+    cfg = load_config(Path(__file__).resolve().parents[1] / "configs" / "train_main.yaml")
+    cmd = train.train_command(cfg)
+    i = cmd.index("--max_timestep")
+    assert cmd[i + 1] == "900" and "--preserve_distribution_shape" in cmd
+    assert cmd[cmd.index("--min_timestep") + 1] == "0"
