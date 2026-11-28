@@ -28,6 +28,8 @@ from animate.data_prep.build_dataset import run_dir
 
 log = logging.getLogger("train")
 STEPS = ("dataset", "cache", "train", "convert")
+# Our own accelerate config, so a stray $HF_HOME/accelerate/default_config.yaml can't force CPU training.
+ACCELERATE_CONFIG = Path(__file__).resolve().parents[3] / "configs" / "accelerate.yaml"
 
 
 def musubi_script(musubi: Path, name: str) -> Path:
@@ -57,7 +59,8 @@ def train_command(cfg: dict) -> list[str]:
     musubi = Path(cfg["tools"]["musubi"])
     rd = run_dir(cfg)
     n = int(t.get("num_processes", 1))
-    cmd = ["accelerate", "launch", "--num_cpu_threads_per_process", "1", "--mixed_precision", t["mixed_precision"]]
+    cmd = ["accelerate", "launch", "--config_file", str(ACCELERATE_CONFIG),
+           "--num_cpu_threads_per_process", "1", "--mixed_precision", t["mixed_precision"]]
     if n > 1:
         cmd += ["--multi_gpu", "--num_processes", str(n)]
     cmd += [

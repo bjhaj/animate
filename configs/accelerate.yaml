@@ -1,0 +1,9 @@
+# Passed explicitly to `accelerate launch` (train.py) so a stray default_config.yaml in $HF_HOME can't
+# change how training runs (one written on a CPU node had use_cpu: true and put the DiT on the CPU).
+# Multi-GPU: train.py adds --multi_gpu --num_processes N on the command line, which overrides this.
+compute_environment: LOCAL_MACHINE
+distributed_type: 'NO'
+mixed_precision: bf16
+num_machines: 1
+num_processes: 1
+use_cpu: false

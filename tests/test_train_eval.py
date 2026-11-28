@@ -126,3 +126,10 @@ def test_compare_and_blind_rank(root, tmp_path):
     (tmp_path / "res.json").write_text(json.dumps(res))
     table = blind_rank.score(out, tmp_path / "res.json")
     assert list(table)[0] == "lora" and table["lora"]["ranked_first"] == 2
+
+
+def test_accelerate_uses_repo_config():
+    from animate.train import train
+
+    assert train.ACCELERATE_CONFIG.is_file()
+    assert "use_cpu: false" in train.ACCELERATE_CONFIG.read_text()

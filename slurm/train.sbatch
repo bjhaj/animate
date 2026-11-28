@@ -19,9 +19,4 @@ activate animate
 # Fail fast if the GPU isn't visible, instead of an obscure dtype error deep in training.
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
 python -c "import torch; assert torch.cuda.is_available(), 'torch sees no GPU'; print('torch', torch.__version__, 'GPU', torch.cuda.get_device_name(0))"
-# An accelerate config written on a CPU node (old setup_env.sh) forces CPU training; move it aside.
-ACC_CFG="$HF_HOME/accelerate/default_config.yaml"
-if [[ -f "$ACC_CFG" ]] && grep -q "use_cpu: true" "$ACC_CFG"; then
-  mv "$ACC_CFG" "$ACC_CFG.cpu-bak"; echo "moved CPU-only accelerate config aside: $ACC_CFG.cpu-bak"
-fi
 python -m animate.train.train --config "$CONFIG" --set "$@"
