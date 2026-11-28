@@ -42,7 +42,8 @@ git -C "$MUSUBI_DIR" fetch --all --tags -q
 git -C "$MUSUBI_DIR" checkout -q "$MUSUBI_REF"
 git -C "$MUSUBI_DIR" pull -q --ff-only 2>/dev/null || true
 pip install -e "$MUSUBI_DIR"
-accelerate config default --mixed_precision bf16 >/dev/null 2>&1 || true
+# No `accelerate config default` here: on a CPU node it writes use_cpu: true and training then
+# silently runs on the CPU. train.py passes everything accelerate needs on the command line.
 
 echo "== env: comfyui"
 if ! env_exists comfyui; then
