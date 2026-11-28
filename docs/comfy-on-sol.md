@@ -81,6 +81,12 @@ needs, including the Lightx2v 4-step LoRAs, are already on Sol.
 For A/B comparisons, set the sampler's `control after generate` to **fixed** and change only the
 LoRA strength between runs.
 
+### Our workflow files
+`comfy/workflows/wan21_i2v_lora.api.json` (Wan 2.1 + a LoRA node) and `wan22_i2v.api.json` (Wan 2.2,
+base). Drag either one onto the canvas. Both save **an MP4 you can play in the Save Video node** and
+the individual frames (Save Frames), which the batch runner reads. Videos land in
+`comfy_output/interactive/video/`.
+
 ### Re-running an earlier clip
 Drag any ComfyUI-made MP4 onto the canvas. It restores that clip's whole workflow: prompt,
 seed and settings. The prompts from the first Wan 2.2 session are listed in
