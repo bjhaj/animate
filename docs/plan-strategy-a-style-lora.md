@@ -1,7 +1,11 @@
-# Plan: Wan 2.2 low-noise style LoRA for hand-drawn ink animation
+# Plan: Strategy A, a Wan 2.2 low-noise style LoRA
+
+This plan executes **Strategy A** from [`lora-strategies.md`](lora-strategies.md), which also covers the
+motion strategies (B: self-distillation, C: self-filmed line-art footage) and the evidence behind the
+Wan 2.2 decision.
 
 Nov 28 2026. Deadline for a trained LoRA: **Nov 30 2026**.
-Related docs: `docs/design-doc.md` (the project), `docs/motion-strategies.md` (evidence and the other
+Related docs: `docs/design-doc.md` (the project), `docs/lora-strategies.md` (evidence and the other
 strategies), `docs/comfy-on-sol.md` (running ComfyUI on Sol).
 
 **In one paragraph:** we train a style LoRA on Wan 2.2 I2V-A14B's **low-noise expert only**, using
@@ -37,7 +41,7 @@ base-vs-LoRA comparison backs up the claim that the LoRA holds the artist's line
 - Known imperfections, accepted to keep preprocessing light: a few spiral-binding marks or notebook edges at image
   borders; two sunlit photos excluded.
 
-### What we tried and learned (details in `docs/motion-strategies.md`)
+### What we tried and learned (details in `docs/lora-strategies.md`)
 1. **Wan 2.2 I2V-A14B zero-shot** (ComfyUI official template, Lightx2v 4-step, 640×640, 81 frames):
    real figure motion, and the ink holds reasonably. Prompt wording matters a lot.
 2. **Wan 2.1 I2V-14B zero-shot**: turned motion prompts into **camera drift**. A side-on walk prompt
@@ -74,7 +78,7 @@ drawings barely move, or the camera slides". That is what result 3 showed.
 | D2 | Style LoRA on the **low-noise expert only**, timesteps **0–900**, `--preserve_distribution_shape` | Wan 2.2 splits I2V denoising at t=900: the high-noise expert (900–1000) sets layout and motion, the low-noise expert (0–900) renders detail. A LoRA that only touches the low-noise expert **can't damp motion by construction**, and line quality is a detail-level property. 0–900 is musubi's documented range for Wan 2.2 I2V low-noise training. |
 | D3 | Training flow shift **3** (not 5) | With musubi's shift sampling restricted to 0–900, shift 3 puts ~28% of samples in 0–600 (where strokes and hatching form) against ~16% for shift 5, which spends ~43% in 800–900. musubi notes training shift needn't match inference (Wan 2.2 I2V inference uses 5). |
 | D4 | **Explore with Lightx2v 4-step, render finals at ~20 steps without it**; test the LoRA both ways | Lightx2v is a distillation LoRA on both experts: 4 steps, CFG 1. It is fast but ignores the negative prompt at CFG 1 and tends to flatten fine texture. Our LoRA is trained against the plain low-noise expert, so it runs as trained without Lightx2v. Whether it survives stacking with Lightx2v is an open empirical question. |
-| D5 | Motion LoRAs (self-distillation, self-filmed footage turned into line art) are **deferred**; if built, they go on the **high-noise expert** | Keeps style and motion separable. Strategies B/C in `docs/motion-strategies.md`. |
+| D5 | Motion LoRAs (self-distillation, self-filmed footage turned into line art) are **deferred**; if built, they go on the **high-noise expert** | Keeps style and motion separable. Strategies B/C in `docs/lora-strategies.md`. |
 | D6 | Wan 2.1 is dropped except as the **motivating experiment** in the report | See §2. |
 
 ## 4. Technical setup

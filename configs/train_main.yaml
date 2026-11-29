@@ -1,4 +1,4 @@
-# Main style LoRA (Strategy A in docs/motion-strategies.md). Pick the checkpoint from val renders,
+# Main style LoRA (Strategy A in docs/lora-strategies.md). Pick the checkpoint from val renders,
 # not the last step.
 extends: train_base.yaml
 run_id: main_r32_lo

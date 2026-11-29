@@ -4,7 +4,7 @@ Nov 17, 2026 · @Baaz
 
 > **Revision, Nov 17, 2026:** The project moved from keyframe inbetweening (first + last frame → video) to image-to-video (one drawing + a text prompt → video). The reason: the corpus is all standalone drawings, and I2V needs only one drawing per shot.
 >
-> **Revision, Nov 28, 2026:** The base model moved from Wan 2.1 I2V-14B to **Wan 2.2 I2V-A14B**, with the style LoRA trained on the **low-noise expert only**. Wan 2.1 turned complex motion prompts on ink drawings into camera drift instead of figure motion, and a 60-step Wan 2.1 LoRA trained on our synthetic clips cut figure motion to about a quarter. Details: `docs/motion-strategies.md`.
+> **Revision, Nov 28, 2026:** The base model moved from Wan 2.1 I2V-14B to **Wan 2.2 I2V-A14B**, with the style LoRA trained on the **low-noise expert only**. Wan 2.1 turned complex motion prompts on ink drawings into camera drift instead of figure motion, and a 60-step Wan 2.1 LoRA trained on our synthetic clips cut figure motion to about a quarter. Details: `docs/lora-strategies.md`.
 
 ## Overview
 
@@ -84,7 +84,7 @@ The corpus is collected, and it is all **standalone drawings** (no drawn sequenc
 
 ## Model
 
-**Decision (Nov 28):** adapt **Wan 2.2 I2V-A14B** with a LoRA on its **low-noise expert only**. The same model used zero-shot is the main baseline. (The original plan was Wan 2.1 I2V-14B; see the revision note and `docs/motion-strategies.md`.)
+**Decision (Nov 28):** adapt **Wan 2.2 I2V-A14B** with a LoRA on its **low-noise expert only**. The same model used zero-shot is the main baseline. (The original plan was Wan 2.1 I2V-14B; see the revision note and `docs/lora-strategies.md`.)
 
 | Option | What it is | Why it matters here | Role |
 | --- | --- | --- | --- |
@@ -103,7 +103,7 @@ The corpus is collected, and it is all **standalone drawings** (no drawn sequenc
 - Save a checkpoint every N steps and render a fixed set of val drawing + prompt pairs at each one. Watch both line quality and motion, so we catch overfitting and frozen motion.
 - If the 14B model is too slow on available GPUs, train at 480p and infer at 720p, or move to TI2V-5B.
 
-**Why Wan 2.2, low-noise only.** Wan 2.2 I2V-A14B splits denoising between a high-noise expert (layout and motion, timesteps 900–1000 for I2V) and a low-noise expert (fine detail, 0–900). Line quality is fine detail, so the style LoRA goes on the low-noise expert only. That costs the same as one Wan 2.1 run, and it can't damp motion, because it never touches the expert that makes motion. A separate motion LoRA (self-distillation or self-filmed line-art footage, `docs/motion-strategies.md`) would go on the high-noise expert if needed.
+**Why Wan 2.2, low-noise only.** Wan 2.2 I2V-A14B splits denoising between a high-noise expert (layout and motion, timesteps 900–1000 for I2V) and a low-noise expert (fine detail, 0–900). Line quality is fine detail, so the style LoRA goes on the low-noise expert only. That costs the same as one Wan 2.1 run, and it can't damp motion, because it never touches the expert that makes motion. A separate motion LoRA (self-distillation or self-filmed line-art footage, `docs/lora-strategies.md`) would go on the high-noise expert if needed.
 
 ## Where it runs
 

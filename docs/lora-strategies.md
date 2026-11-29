@@ -1,6 +1,8 @@
-# Keeping motion: LoRA training strategies
+# LoRA strategies: style and motion
 
-Last updated Nov 28 2026.
+Last updated Nov 28 2026. This doc covers every LoRA strategy (A: style; B and C: motion), why we chose
+Wan 2.2 with a low-noise style LoRA, and the evidence behind that choice.
+**Strategy A's detailed execution plan: [`plan-strategy-a-style-lora.md`](plan-strategy-a-style-lora.md).**
 
 ## Decision (Nov 28): Wan 2.2, style LoRA on the low-noise expert only
 

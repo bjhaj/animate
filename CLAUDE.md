@@ -5,7 +5,7 @@ Read `docs/design-doc.md` (what and why) and `docs/build-plan.md` (stories S0–
 ## What this is
 One ink drawing + motion prompt → video, using **Wan 2.2 I2V-A14B** with a style LoRA trained on
 Baaz's standalone ink drawings, **on the low-noise expert only** (decided Nov 28; Wan 2.1 was the
-original plan, see `docs/motion-strategies.md`). **The goal is impressive finished pieces** (that's
+original plan, see `docs/lora-strategies.md`). **The goal is impressive finished pieces** (that's
 what the advisor cares about). The evaluation (Wan 2.2 base vs Wan 2.2 + LoRA, headline metric:
 style drift across the clip) backs them up. LoRA trained by **~Nov 30, 2026**.
 
@@ -37,7 +37,7 @@ style drift across the clip) backs them up. LoRA trained by **~Nov 30, 2026**.
 
 **Decision (Nov 28):** base model → **Wan 2.2**, style LoRA on the **low-noise expert only**
 (timesteps 0–900). Why: Wan 2.1 turned motion prompts into camera drift, and a 60-step full-range
-Wan 2.1 LoRA cut figure motion to about ¼. Evidence and details: `docs/motion-strategies.md`.
+Wan 2.1 LoRA cut figure motion to about ¼. Evidence and details: `docs/lora-strategies.md`.
 
 **Next (not done yet):**
 1. Download the **fp16 Wan 2.2 low-noise expert** for training (musubi can't train fp8_scaled).
