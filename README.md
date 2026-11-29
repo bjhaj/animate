@@ -8,6 +8,7 @@ Wan 2.1 I2V-14B with a style LoRA trained on the artist's own drawings, run on A
 - Status, unverified assumptions, and the Sol runbook: [CLAUDE.md](CLAUDE.md)
 - **ComfyUI on Sol (connect, start, view in the browser):** [docs/comfy-on-sol.md](docs/comfy-on-sol.md)
 - Motion vs. style LoRA training strategies: [docs/motion-strategies.md](docs/motion-strategies.md)
+- **Current plan (Wan 2.2 low-noise style LoRA):** [docs/plan-wan22-style-lora.md](docs/plan-wan22-style-lora.md)
 
 ## Layout
 
