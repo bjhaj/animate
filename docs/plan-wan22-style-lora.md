@@ -1,11 +1,16 @@
 # Plan: Wan 2.2 low-noise style LoRA for hand-drawn ink animation
 
-Status: **draft for review**, Nov 28 2026. Deadline for a trained LoRA: **Nov 30 2026**.
-Companion docs: `docs/design-doc.md` (project), `docs/motion-strategies.md` (evidence and alternatives),
-`docs/comfy-on-sol.md` (how ComfyUI is run). Repo: `bjhaj/animate` (private).
+Nov 28 2026. Deadline for a trained LoRA: **Nov 30 2026**.
+Related docs: `docs/design-doc.md` (the project), `docs/motion-strategies.md` (evidence and the other
+strategies), `docs/comfy-on-sol.md` (running ComfyUI on Sol).
 
-This plan is written to be reviewed on its own. Section 10 lists the questions we most want a reviewer
-to challenge.
+**In one paragraph:** we train a style LoRA on Wan 2.2 I2V-A14B's **low-noise expert only**, using
+synthetic clips made from the artist's 73 ink drawings. Wan 2.2 splits generation between a high-noise
+expert that decides layout and motion and a low-noise expert that renders detail. Training only the
+detail expert teaches the model the artist's strokes and hatching while leaving Wan 2.2's motion
+untouched. An earlier LoRA on Wan 2.1, which has no such split, cut figure motion to about a quarter
+after only 60 steps. We verify the approach with a short debug run and an A/B test, run the full
+training, pick the best checkpoint by measuring both style and motion, then render the showcase pieces.
 
 ---
 
@@ -205,18 +210,15 @@ Make the §2 observation fair before reporting it:
 | Nov 30 | Step 7 checkpoint selection; start showcase pieces |
 | After Nov 30 | Step 8 evaluation, §7 motivating experiment, showcase polish, report |
 
-## 10. Questions for the reviewer
-1. **Is low-noise-only (0–900) the right split for a *style* LoRA on Wan 2.2 I2V?** Would something
-   narrower (0–750) or wider (both experts with a weaker high-noise LoRA) be better for line quality?
-2. **Flow shift 3 vs 5** for low-noise-only training: is the reasoning in D3 sound for musubi's sampler?
-3. **Is synthetic rigid-warp data appropriate at all** for training the low-noise expert, or would still
-   images (single-frame "videos") or a mix be better for a detail-only LoRA? (musubi supports image datasets.)
-4. **Hyperparameters** (rank 32 / alpha 16 / lr 1e-4 / 3000 steps / 33 frames) for ~55 drawings: sensible,
-   or is 3000 steps likely to overfit?
-5. **Lightx2v interaction:** is there a known good practice for stacking a style LoRA with distillation
-   LoRAs on Wan 2.2? Should the style LoRA be trained *with* Lightx2v applied?
-6. **Evaluation:** is DINOv2 corpus similarity a reasonable proxy for "my line"? Is there a better
-   metric for stroke-level style in video?
-7. **Anything missing** that would make the base-vs-LoRA claim weak: confounds, sample sizes, seeds.
-8. **musubi specifics:** is `--force_v2_1_time_embedding` advisable here? Are the cache commands right
-   for Wan 2.2 I2V (`--i2v`, no `--clip`)?
+## 10. Open questions (we settle these as we go)
+
+| Question | Current answer | How we'll settle it |
+|---|---|---|
+| Is 0–900 the right range for a style LoRA? | Yes. It's Wan 2.2's official I2V split. | If the style is too weak, widen to 0–950. If fine motion is damped, narrow to 0–750. (Steps 5 and 7) |
+| Flow shift 3 or 5 for training? | 3, so more practice where strokes form (D3) | Only revisit if the style comes out coarse or blotchy |
+| Synthetic warp clips, stills, or both for the low-noise expert? | Warp clips with the P1 motion mix | If the style is weak, add a still-image dataset (musubi supports images) |
+| Will 3000 steps overfit 55 drawings? | Possibly, which is why we save every 250 | Checkpoint selection in step 7 picks the best point, not the last |
+| Train the LoRA with Lightx2v applied? | No: train on the plain expert and test stacking | If the explore-mode A/B looks bad but final mode looks good, explore at 20 steps instead |
+| Is DINOv2 similarity a good stand-in for "my line"? | Partly; that's why stroke statistics and the blind ranking back it up | Check that metric rankings agree with the artist's own judgement on a few clips |
+| `--force_v2_1_time_embedding`? | Not used | Only if the main run runs out of memory |
+| Cache flags for Wan 2.2 (`--i2v`, no `--clip`)? | As documented by musubi | Confirmed by the debug run (step 4) |
