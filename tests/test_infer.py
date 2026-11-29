@@ -147,8 +147,18 @@ def test_wan22_template_patch():
     assert hi["cfg"] == lo["cfg"] == 4.0
     assert node_by_title(p, "Model Sampling Low")[1]["inputs"]["shift"] == 5.0
     assert lo["latent_image"][0] == node_by_title(p, "Sampler High")[0]
-    with pytest.raises(ValueError, match="no LoRA node"):
-        build_prompt(t, {"lora_name": "x.safetensors"})
+    # Wan 2.2: our LoRA sits on the LOW-noise branch only; lightx2v toggles both distillation LoRAs.
+    p = build_prompt(t, {"lora_name": "r/x.safetensors", "lora_strength": 0.7, "lightx2v": True})
+    lid, lora = node_by_title(p, "LoRA")
+    assert lora["inputs"]["lora_name"] == "r/x.safetensors" and lora["inputs"]["strength_model"] == 0.7
+    assert lora["inputs"]["model"][0] == node_by_title(p, "Lightx2v Low")[0]
+    assert node_by_title(p, "Model Sampling Low")[1]["inputs"]["model"][0] == lid
+    assert node_by_title(p, "Model Sampling High")[1]["inputs"]["model"][0] == node_by_title(p, "Lightx2v High")[0]
+    p = build_prompt(t, {"lora_name": None, "lightx2v": False})
+    titles = {n["_meta"]["title"] for n in p.values()}
+    assert not titles & {"LoRA", "Lightx2v High", "Lightx2v Low"}
+    assert node_by_title(p, "Model Sampling Low")[1]["inputs"]["model"][0] == node_by_title(p, "Diffusion Model Low")[0]
+    validate(p)
 
 
 def test_wan22_batch_through_mock(root, tmp_path):
@@ -159,3 +169,32 @@ def test_wan22_batch_through_mock(root, tmp_path):
         sent = next(iter(mc.prompts.values()))
     assert node_by_title(sent, "Diffusion Model High")[1]["inputs"]["unet_name"].startswith("wan2.2_i2v_high")
     assert node_by_title(sent, "Sampler High")[1]["inputs"]["end_at_step"] == 10
+
+
+def test_ab_test_through_mock(root, tmp_path):
+    from conftest import synthetic_drawing
+
+    from animate.infer import ab_test
+    img = tmp_path / "d.png"
+    write_gray(img, synthetic_drawing(700, 500))
+    with MockComfy() as mc:
+        ns = ab_test.argparse.Namespace(
+            image=str(img), prompt="a man walks slowly", prompt_file=None, lora="wan22_debug/x.safetensors",
+            strengths="0,1", seeds="3", modes="explore,final", size="auto", length=9, negative=None,
+            no_clean=False, name="t1", config="configs/infer_wan22.yaml", server=mc.url)
+        res = ab_test.run(ns)
+        sent = list(mc.prompts.values())
+    assert len(sent) == 4 and len(res["groups"]) == 2
+    by = {(n["Sampler High"]["inputs"]["steps"], "LoRA" in n): n
+          for n in ({v["_meta"]["title"]: v for v in p.values()} for p in sent)}
+    assert set(by) == {(4, False), (4, True), (20, False), (20, True)}
+    assert "Lightx2v Low" in by[(4, True)] and "Lightx2v Low" not in by[(20, True)]
+    assert by[(4, True)]["Positive Prompt"]["inputs"]["text"].startswith("baazink style, a man walks")
+    assert by[(4, True)]["Image To Video"]["inputs"]["width"] == 480  # portrait drawing -> 480x832
+    out = root / "outputs" / "ab" / "t1"
+    assert (out / "report.md").exists() and (out / "side_by_side_explore_seed3.mp4").exists()
+    clips = res["groups"][0]["clips"]
+    assert [c["strength"] for c in clips] == [0.0, 1.0]
+    # The mock only slides a circle 1 px/frame: all camera drift, no figure motion (so no ratio).
+    assert 7 <= clips[0]["camera_dx_px"] <= 9 and clips[0]["figure_motion"] < 0.005
+    assert clips[1]["motion_ratio"] is None

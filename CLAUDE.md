@@ -53,10 +53,12 @@ DiT, timesteps 0-900, `preserve_distribution_shape`, shift 3, no CLIP):
 1. `sbatch slurm/download_models.sh --wan22-train` (fp16 low-noise expert, 28.6 GB, filename verified).
 2. `sbatch -t 0-04:00 slurm/train.sbatch configs/train_debug.yaml`, then check the LoRA loads on the low-noise
    branch in ComfyUI.
-3. A/B (480x832, a walking prompt, strength 0 vs 1, same seed; explore and final modes) and motion ratio ≥ 0.8.
+3. A/B with `slurm/ab_test.sbatch` (`animate.infer.ab_test`; usage in `docs/comfy-on-sol.md`): same seed,
+   strength 0 vs 1, explore + final modes. Motion ratio ≥ 0.8 to pass.
 4. Main run → checkpoint selection → eval → showcase.
-5. Rebuild `comfy/workflows/wan22_i2v.api.json` from the official template, with Lightx2v and a low-noise LoRA slot,
-   for the batch runner, which currently refuses LoRAs for Wan 2.2.
+5. `comfy/workflows/wan22_i2v.api.json` now has Lightx2v High/Low (bypassed when `lightx2v: false`) and
+   "LoRA" on the low-noise branch, but it's hand-built and has **not been run on Sol yet**. If ComfyUI rejects it,
+   re-export the official template (API format) and restore the node titles.
 
 Other notes:
 - The user drives Sol by hand and pastes output. There's no Claude session on Sol.

@@ -4,7 +4,9 @@ Keep the node titles when editing a workflow in ComfyUI (right-click node > Titl
 Two layouts are supported, detected from the titles:
   - Wan 2.1 I2V: one model + one KSampler ("Sampler"), optional "LoRA" node.
   - Wan 2.2 I2V-A14B: high-noise + low-noise experts, two KSamplerAdvanced
-    ("Sampler High" / "Sampler Low") that split the steps at `switch_frac`.
+    ("Sampler High" / "Sampler Low") that split the steps at `switch_frac`. Optional "Lightx2v High" /
+    "Lightx2v Low" (4-step distillation LoRAs; `lightx2v: false` bypasses both) and "LoRA" (our style
+    LoRA, on the LOW-noise branch only).
 """
 
 from __future__ import annotations
@@ -53,11 +55,16 @@ WAN22: dict[str, list[Target]] = {
     "shift": [("Model Sampling High", "shift"), ("Model Sampling Low", "shift")],
     "unet_high": [("Diffusion Model High", "unet_name")],
     "unet_low": [("Diffusion Model Low", "unet_name")],
+    "lora_name": [("LoRA", "lora_name")],
+    "lora_strength": [("LoRA", "strength_model")],
+    "lightx2v_high": [("Lightx2v High", "lora_name")],
+    "lightx2v_low": [("Lightx2v Low", "lora_name")],
 }
 
 LORA_TITLE = "LoRA"
+LIGHTX2V_TITLES = ("Lightx2v High", "Lightx2v Low")
 OUTPUT_TITLE = "Save Frames"
-OPTIONAL_TITLES = {LORA_TITLE}
+OPTIONAL_TITLES = {LORA_TITLE, *LIGHTX2V_TITLES}
 # Back-compat alias: the Wan 2.1 map.
 PARAMS = WAN21
 
@@ -112,8 +119,13 @@ def node_by_title(wf: dict, title: str) -> tuple[str, dict]:
 
 def bypass_lora(wf: dict) -> dict:
     """Remove the LoRA node and wire its model input straight through (zero-shot baseline)."""
+    return bypass_node(wf, LORA_TITLE)
+
+
+def bypass_node(wf: dict, title: str) -> dict:
+    """Remove a model-in/model-out node (e.g. a LoRA loader) and rewire its consumers to its input."""
     try:
-        lid, lnode = node_by_title(wf, LORA_TITLE)
+        lid, lnode = node_by_title(wf, title)
     except KeyError:
         return wf
     src = lnode["inputs"]["model"]
@@ -134,11 +146,14 @@ def build_prompt(template: dict, params: dict) -> dict:
         raise ValueError("this workflow has no LoRA node; LoRA isn't supported for it yet")
     if not params.get("lora_name"):
         wf = bypass_lora(wf)
+    if "lightx2v" in params and not params["lightx2v"]:
+        for t in LIGHTX2V_TITLES:
+            wf = bypass_node(wf, t)
     for param, value in params.items():
         if param not in pmap or value is None:
             continue
         for title, key in pmap[param]:
-            if title == LORA_TITLE and not params.get("lora_name"):
+            if title not in _titles(wf):  # bypassed optional node
                 continue
             node_by_title(wf, title)[1]["inputs"][key] = value
     if pmap is WAN22:

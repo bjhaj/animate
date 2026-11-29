@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+import cv2
 import numpy as np
 from scipy import ndimage
 from scipy.stats import wasserstein_distance
@@ -100,3 +101,36 @@ def drift(scores: Sequence[float]) -> dict:
     slope = float(np.polyfit(t, s, 1)[0])
     k = max(1, len(s) // 5)
     return {"slope": slope, "delta": float(s[-k:].mean() - s[:k].mean()), "mean": float(s.mean())}
+
+
+def camera_drift(grays: Sequence[np.ndarray], every: int = 1) -> list[tuple[float, float]]:
+    """Global (dx, dy) shift of each frame relative to frame 0, by phase correlation (pixels).
+
+    A uniform slide of the whole image (a camera move) shows up here; figure motion mostly doesn't.
+    """
+    g0 = np.asarray(grays[0], np.float32)
+    win = cv2.createHanningWindow(g0.shape[::-1], cv2.CV_32F)
+    out = []
+    for g in grays[::every]:
+        (dx, dy), _ = cv2.phaseCorrelate(g0, np.asarray(g, np.float32), win)
+        out.append((float(dx), float(dy)))
+    return out
+
+
+def residual_motion(grays: Sequence[np.ndarray], every: int = 1) -> list[float]:
+    """Mean |frame_t - frame_0| left after undoing the global shift: a proxy for figure motion.
+
+    Grays are float [0,1]. Borders exposed by the shift are excluded. Line boil also counts a little.
+    """
+    g0 = np.asarray(grays[0], np.float32)
+    h, w = g0.shape
+    out = []
+    for g, (dx, dy) in zip(grays[::every], camera_drift(grays, every), strict=True):
+        M = np.float32([[1, 0, -dx], [0, 1, -dy]])
+        warped = cv2.warpAffine(np.asarray(g, np.float32), M, (w, h), borderMode=cv2.BORDER_REPLICATE)
+        m = int(np.ceil(max(abs(dx), abs(dy)))) + 8
+        if 2 * m >= min(h, w):
+            out.append(float("nan"))
+            continue
+        out.append(float(np.abs(warped - g0)[m:h - m, m:w - m].mean()))
+    return out

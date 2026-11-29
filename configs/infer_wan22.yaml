@@ -1,8 +1,8 @@
-# Wan 2.2 I2V-A14B, zero-shot (no LoRA support yet). Same job lists as Wan 2.1, e.g.:
+# Wan 2.2 I2V-A14B inference (fp8 experts). Our style LoRA goes on the LOW-noise branch only.
 #   python -m animate.infer.jobs --config configs/infer_wan22.yaml --split val --limit 5 \
 #       --prompts configs/prompts/eval.yaml --variant base --out jobs/zeroshot_wan22.jsonl
 #   sbatch --array=0-1 slurm/infer_array.sbatch jobs/zeroshot_wan22.jsonl zeroshot_wan22 configs/infer_wan22.yaml
-# Settings follow ComfyUI's native Wan 2.2 I2V template (fp8 experts, 20 steps split 10/10, cfg 3.5, euler).
+# A/B tests: slurm/ab_test.sbatch (animate.infer.ab_test), which uses `modes` below.
 extends: infer.yaml
 
 comfy:
@@ -11,6 +11,10 @@ comfy:
 defaults:
   unet_high: wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors
   unet_low: wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors
+  lightx2v_high: wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors
+  lightx2v_low: wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors
+  # Default = final mode (see `modes`). Jobs can set any of these.
+  lightx2v: false
   steps: 20
   switch_frac: 0.5          # share of steps on the high-noise (motion/layout) expert
   cfg: 3.5
@@ -19,3 +23,9 @@ defaults:
   scheduler: simple
   length: 81
   fps: 16
+
+# Render modes (plan D4): explore = fast Lightx2v 4-step (CFG 1, so the negative prompt has little
+# effect); final = full steps, no Lightx2v, LoRA runs exactly as trained.
+modes:
+  explore: {lightx2v: true, steps: 4, cfg: 1.0, switch_frac: 0.5}
+  final: {lightx2v: false, steps: 20, cfg: 3.5, switch_frac: 0.5}

@@ -162,3 +162,34 @@ Extra ComfyUI flags can be passed at start-up, e.g. `COMFY_ARGS="--highvram" sba
 | clip_vision | `clip_vision_h` |
 | vae | `wan_2.1_vae` |
 | loras | `wan2.2_i2v_lightx2v_4steps_lora_v1_{high,low}_noise`, plus our trained LoRAs in subfolders (`debug/`, `main_r32/`) |
+
+---
+
+## Headless A/B test (no UI): `slurm/ab_test.sbatch`
+
+Give it one drawing and one prompt. It renders the **same seed at each LoRA strength** (0 = base), in
+explore mode (Lightx2v 4-step) and/or final mode (20 steps), and measures motion for every clip:
+- **camera drift** (px): how far the whole image slides;
+- **figure motion**: how much changes once that slide is removed;
+- **motion ratio**: LoRA figure motion ÷ base figure motion. Target ≥ 0.8.
+
+```bash
+# [Mac] put the drawing and the prompt on Sol
+rsync -av drawing.jpg prompt.txt bjhaj@sol.asu.edu:/scratch/bjhaj/animate/ab_inputs/
+# [Sol]
+cd /scratch/bjhaj/animate/repo && git pull
+sbatch slurm/ab_test.sbatch --image ../ab_inputs/drawing.jpg --prompt-file ../ab_inputs/prompt.txt \
+    --lora wan22_debug/wan22_debug.safetensors --modes explore,final --name walk_test
+# [Mac] fetch the results
+rsync -av bjhaj@sol.asu.edu:/scratch/bjhaj/animate/outputs/ab/walk_test/ ~/applied_project/ab/walk_test/
+```
+
+- **Output:** `report.md` (the table), `side_by_side_<mode>_seed<N>.mp4` (strengths next to each other),
+  one folder per clip, and `metrics.json`.
+- **Options:** `--strengths 0,0.5,1`, `--seeds 1,2`, `--size 640x640` (default: 480×832 portrait /
+  832×480 landscape), `--length 49`, `--negative "…"`, and `--no-clean` (skip the training-style cleanup,
+  which is on by default because the LoRA was trained on cleaned drawings).
+- **Prompt:** the trigger `baazink style` is added automatically if the prompt doesn't contain it.
+- **Time:** explore ~1–2 min per clip, final ~6–8 min, plus ComfyUI startup (~2 min). Rerunning the same
+  command skips finished clips.
+

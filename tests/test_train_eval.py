@@ -152,3 +152,17 @@ def test_timestep_range_flags(root):
     i = cmd.index("--max_timestep")
     assert cmd[i + 1] == "900" and "--preserve_distribution_shape" in cmd
     assert cmd[cmd.index("--min_timestep") + 1] == "0"
+
+
+def test_camera_drift_vs_figure_motion():
+    import cv2
+    base = np.ones((240, 320), np.float32)
+    cv2.rectangle(base, (40, 40), (120, 200), 0.0, 3)  # static "background" figure
+    pan, arm = [], []
+    for t in range(9):
+        pan.append(np.roll(base, 2 * t, axis=1))  # whole image slides: camera move
+        f = base.copy()
+        cv2.line(f, (200, 120), (200 + 8 * t, 60), 0.0, 3)  # only an "arm" moves
+        arm.append(f)
+    assert abs(M.camera_drift(pan)[-1][0] - 16) < 1 and np.nanmax(M.residual_motion(pan)) < 0.01
+    assert abs(M.camera_drift(arm)[-1][0]) < 1 and M.residual_motion(arm)[-1] > 0.005
