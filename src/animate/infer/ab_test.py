@@ -166,10 +166,12 @@ def run(args: argparse.Namespace) -> dict:
     strengths = [float(x) for x in args.strengths.split(",")]
     seeds = [int(x) for x in args.seeds.split(",")]
     modes = [m.strip() for m in args.modes.split(",")]
+    negative = (Path(args.negative_file).read_text().strip() if getattr(args, "negative_file", None)
+                else args.negative)
     jobs = make_jobs(prepared, prompt, args.lora, strengths, seeds, modes, cfg["modes"], size, args.length,
-                     args.negative)
+                     negative)
     meta = {"name": name, "image": str(src), "prepared": str(prepared), "lora": args.lora, "size": size,
-            "length": args.length, "prompt": prompt, "strengths": strengths, "seeds": seeds, "modes": modes}
+            "length": args.length, "prompt": prompt, "negative": negative, "strengths": strengths, "seeds": seeds, "modes": modes}
     (out_root / "ab.json").write_text(json.dumps(meta, indent=2))
     log.info("%d clips -> %s", len(jobs), out_root)
     run_batch.run(cfg, jobs, batch, server=args.server)
@@ -193,6 +195,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--size", default="auto", help="WxH, or auto (480x832 portrait / 832x480 landscape)")
     ap.add_argument("--length", type=int, default=81)
     ap.add_argument("--negative", default=None, help="override the config's negative prompt")
+    ap.add_argument("--negative-file", default=None, help="text file with the negative prompt")
     ap.add_argument("--no-clean", action="store_true", help="skip the training-style cleanup of the drawing")
     ap.add_argument("--name", default=None, help="output folder name under outputs/ab/")
     ap.add_argument("--config", default="configs/infer_wan22.yaml")
