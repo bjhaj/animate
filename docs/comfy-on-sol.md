@@ -68,7 +68,18 @@ Go to **http://localhost:8188**.
 Go to **Workflow → Browse Templates → Video → Wan 2.2 14B Image to Video**. All the models it
 needs, including the Lightx2v 4-step LoRAs, are already on Sol.
 
-### Wan 2.1 + our LoRA
+### Wan 2.2 + our style LoRA (low-noise branch only)
+1. Load the official **Wan 2.2 14B Image to Video** template. If it shows as one compact "Image to
+   Video (Wan2.2)" box, open it with the expand icon at its top-right to see the nodes inside.
+2. Find the **low-noise** chain: the diffusion model loader set to `…low_noise…`, its Lightx2v LoRA
+   (if used), then its ModelSampling node.
+3. Add **LoraLoaderModelOnly** right after the low-noise model (after the low-noise Lightx2v LoRA if
+   present). Pick our LoRA (e.g. `wan22_debug/…`, `wan22_lo_r32/…`).
+4. **Don't** add it to the high-noise chain. That expert stays untouched by design.
+5. Start the prompt with **`baazink style, `**. For A/B tests use a fixed seed and change only the LoRA strength.
+   Use matching framing (480×832 for portrait drawings).
+
+### Wan 2.1 + our LoRA (old; motivating experiment only)
 1. Go to **Browse Templates → Video → Wan 2.1 Image to Video**.
 2. If it reports *Missing Models: wan2.1_i2v_480p_14B_fp16*, **don't download it**. Instead,
    open the **Load Diffusion Model** node and pick `wan2.1_i2v_480p_14B_bf16.safetensors`.

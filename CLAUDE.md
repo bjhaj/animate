@@ -39,16 +39,24 @@ style drift across the clip) backs them up. LoRA trained by **~Nov 30, 2026**.
 (timesteps 0–900). Why: Wan 2.1 turned motion prompts into camera drift, and a 60-step full-range
 Wan 2.1 LoRA cut figure motion to about ¼. Evidence and details: `docs/lora-strategies.md`.
 
-**Next (not done yet):**
-1. Download the **fp16 Wan 2.2 low-noise expert** for training (musubi can't train fp8_scaled).
-2. Training config: `task: i2v-A14B`, the low-noise DiT, `min/max_timestep 0/900`,
-   `preserve_distribution_shape`; flow shift 3 vs 5 still open. Re-cache latents with `--i2v`,
-   without `--clip`.
-3. Rebuild `comfy/workflows/wan22_i2v.api.json` from the official template (Lightx2v + a LoRA node on the
-   low-noise branch only). The runner currently refuses LoRAs for Wan 2.2.
-4. Debug run → A/B test (480×832, a walking prompt, strength 0 vs 1, same seed) → main run.
+**Scope (Nov 29):** native Wan 2.2 I2V only. Low-noise-only LoRA on multi-frame synthetic clips. No
+single-frame samples, no T2V training or transfer. High-noise expert untouched. Alternatives live under
+Future work in the plan doc; don't spend time or GPU on them.
 
-**Superseded:** `configs/train_main.yaml` (`main_r32_lo`, Wan 2.1 low-noise) never ran.
+**Configs now default to Wan 2.2 low-noise** (`configs/train_base.yaml`: `i2v-A14B`, the fp16 low-noise
+DiT, timesteps 0-900, `preserve_distribution_shape`, shift 3, no CLIP):
+- `train_debug.yaml` (`wan22_debug`: 6 drawings, 17 frames, 100 steps, rank 16)
+- `train_main.yaml` (`wan22_lo_r32`: 3000 steps, save every 250)
+- `train_wan21_debug.yaml` only reproduces the Wan 2.1 motivating experiment.
+
+**Next:**
+1. `sbatch slurm/download_models.sh --wan22-train` (fp16 low-noise expert, 28.6 GB, filename verified).
+2. `sbatch -t 0-04:00 slurm/train.sbatch configs/train_debug.yaml`, then check the LoRA loads on the low-noise
+   branch in ComfyUI.
+3. A/B (480x832, a walking prompt, strength 0 vs 1, same seed; explore and final modes) and motion ratio ≥ 0.8.
+4. Main run → checkpoint selection → eval → showcase.
+5. Rebuild `comfy/workflows/wan22_i2v.api.json` from the official template, with Lightx2v and a low-noise LoRA slot,
+   for the batch runner, which currently refuses LoRAs for Wan 2.2.
 
 Other notes:
 - The user drives Sol by hand and pastes output. There's no Claude session on Sol.

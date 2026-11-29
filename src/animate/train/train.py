@@ -47,7 +47,9 @@ def cache_commands(cfg: dict) -> list[list[str]]:
     lat = ["python", str(musubi_script(musubi, "wan_cache_latents.py")),
            "--dataset_config", toml, "--vae", m["vae"]]
     if m["task"].startswith("i2v"):
-        lat += ["--i2v", "--clip", m["clip"]]  # musubi docs/wan.md: I2V needs --i2v; Wan2.1 also --clip
+        lat.append("--i2v")  # musubi docs/wan.md: I2V needs --i2v
+        if m.get("clip"):  # Wan 2.1 I2V also needs the CLIP image encoder; Wan 2.2 (i2v-A14B) doesn't
+            lat += ["--clip", m["clip"]]
     lat += [str(a) for a in cfg.get("extra_cache_args", [])]
     te = ["python", str(musubi_script(musubi, "wan_cache_text_encoder_outputs.py")),
           "--dataset_config", toml, "--t5", m["t5"], "--batch_size", str(t.get("te_cache_batch_size", 16))]
@@ -141,7 +143,7 @@ def _run(cmd: list[str], cwd: Path, log_file: Path, dry: bool) -> None:
 
 
 def check_inputs(cfg: dict) -> list[str]:
-    missing = [f"{k}: {v}" for k, v in cfg["model"].items() if k != "task" and not Path(v).exists()]
+    missing = [f"{k}: {v}" for k, v in cfg["model"].items() if k != "task" and v and not Path(v).exists()]
     if not Path(cfg["tools"]["musubi"]).exists():
         missing.append(f"musubi-tuner: {cfg['tools']['musubi']}")
     return missing

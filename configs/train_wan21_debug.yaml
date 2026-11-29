@@ -1,0 +1,16 @@
+# Wan 2.1 I2V-14B debug LoRA (all timesteps), kept only to reproduce the Nov 27 motivating experiment
+# (a 60-step LoRA cut figure motion to ~1/4; docs/lora-strategies.md). Not part of the current plan.
+extends: train_debug.yaml
+run_id: debug
+
+model:
+  task: i2v-14B
+  dit: ${ANIMATE_ROOT}/models/diffusion_models/wan2.1_i2v_480p_14B_bf16.safetensors
+  clip: ${ANIMATE_ROOT}/models/musubi/models_clip_open-clip-xlm-roberta-large-vit-huge-14.pth
+
+train:
+  max_train_steps: 60
+  save_every_n_steps: 30
+  min_timestep: null
+  max_timestep: null
+  preserve_distribution_shape: false

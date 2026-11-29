@@ -1,16 +1,10 @@
-# Main style LoRA (Strategy A in docs/lora-strategies.md). Pick the checkpoint from val renders,
-# not the last step.
+# Main style LoRA: Wan 2.2 I2V-A14B low-noise expert (Strategy A, docs/plan-strategy-a-style-lora.md).
+# Model + timestep range come from train_base.yaml. Pick the checkpoint from val renders, not the last step.
 extends: train_base.yaml
-run_id: main_r32_lo
+run_id: wan22_lo_r32
 
 train:
   network_dim: 32
   network_alpha: 16
   max_train_steps: 3000
   save_every_n_steps: 250
-  # Low-noise timesteps only: Wan 2.2's official I2V split puts layout/motion at 900-1000 and detail
-  # at 0-900 (musubi docs/wan.md). Training only 0-900 teaches the strokes without teaching
-  # "drawings don't move". If motion is still damped, tighten to 750.
-  min_timestep: 0
-  max_timestep: 900
-  preserve_distribution_shape: true

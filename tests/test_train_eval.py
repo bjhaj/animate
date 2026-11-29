@@ -15,26 +15,35 @@ from animate.train import train, val_renders
 def test_train_commands(root):
     cfg = load_config("configs/train_main.yaml", {"train": {"num_processes": 2, "blocks_to_swap": 8}})
     lat, te = train.cache_commands(cfg)
-    assert "wan_cache_latents.py" in lat[1] and "--clip" in lat and "--i2v" in lat
+    assert "wan_cache_latents.py" in lat[1] and "--i2v" in lat and "--clip" not in lat  # Wan 2.2: no CLIP
     assert "--t5" in te
     cmd = train.train_command(cfg)
     s = " ".join(cmd)
-    for flag in ("--task i2v-14B", "--network_dim 32", "--network_alpha 16", "--fp8_base",
+    for flag in ("--task i2v-A14B", "--min_timestep 0", "--max_timestep 900", "--preserve_distribution_shape",
+                 "--discrete_flow_shift 3.0", "--network_dim 32", "--network_alpha 16", "--fp8_base",
                  "--gradient_checkpointing", "--blocks_to_swap 8", "--multi_gpu", "--num_processes 2",
-                 "--save_every_n_steps 250", "--output_name main_r32"):
+                 "--save_every_n_steps 250", "--output_name wan22_lo_r32"):
         assert flag in s, flag
-    assert cmd[cmd.index("--dit") + 1].endswith("wan2.1_i2v_480p_14B_bf16.safetensors")
+    assert cmd[cmd.index("--dit") + 1].endswith("wan2.2_i2v_low_noise_14B_fp16.safetensors")
+
+
+def test_wan21_reference_config(root):
+    cfg = load_config("configs/train_wan21_debug.yaml")
+    lat, _ = train.cache_commands(cfg)
+    assert "--clip" in lat and "--i2v" in lat
+    s = " ".join(train.train_command(cfg))
+    assert "--task i2v-14B" in s and "--max_timestep" not in s
 
 
 def test_train_dry_run_and_convert(root, capsys):
     train.main(["--config", "configs/train_debug.yaml", "--dry-run", "--steps", "cache,train"])
     out = capsys.readouterr().out
     assert out.count("[dry-run]") == 3
-    rd = root / "runs" / "debug"
+    rd = root / "runs" / "wan22_debug"
     assert (rd / "config.yaml").exists() and "accelerate launch" in (rd / "commands.sh").read_text()
     ck = rd / "checkpoints"
     ck.mkdir(parents=True, exist_ok=True)
-    (ck / "debug-step00000030.safetensors").write_bytes(b"x")
+    (ck / "wan22_debug-step00000050.safetensors").write_bytes(b"x")
     cfg = load_config("configs/train_debug.yaml")
     cmds = train.convert_commands(cfg)
     assert len(cmds) == 1 and cmds[0][-1] == "other"

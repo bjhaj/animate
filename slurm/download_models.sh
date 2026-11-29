@@ -10,17 +10,20 @@
 #   ComfyUI uses the Comfy-Org repackaged files; musubi-tuner uses the original Wan-AI T5/CLIP/VAE .pth.
 #   bash slurm/download_models.sh [--with-720p] [--with-wan22] [--only-wan22]
 #   --only-wan22: just what the Wan 2.2 zero-shot workflow needs (2 fp8 experts + text encoder + VAE, ~30 GB)
+#   --wan22-train: only the Wan 2.2 I2V low-noise expert in fp16 (28.6 GB), for LoRA training with
+#                  musubi (it can't train fp8_scaled). Uses the Wan 2.1 T5/VAE .pth already downloaded.
 # Re-runnable: finished files are skipped. VERIFY filenames against the HF repos if a download 404s.
 set -euo pipefail
 source slurm/common.sh
 activate animate
 
-WITH_720P=0; WITH_WAN22=0; ONLY_WAN22=0
+WITH_720P=0; WITH_WAN22=0; ONLY_WAN22=0; WAN22_TRAIN=0
 for a in "$@"; do
   case "$a" in
     --with-720p) WITH_720P=1 ;;
     --with-wan22) WITH_WAN22=1 ;;
     --only-wan22) ONLY_WAN22=1; WITH_WAN22=1 ;;
+    --wan22-train) WAN22_TRAIN=1 ;;
     *) echo "unknown option $a" >&2; exit 2 ;;
   esac
 done
@@ -30,11 +33,12 @@ done
 export HF_HUB_DISABLE_XET="${HF_HUB_DISABLE_XET:-1}"
 export HF_HUB_ENABLE_HF_TRANSFER=0
 
-python - "$ANIMATE_ROOT/models" "$WITH_720P" "$WITH_WAN22" "$ONLY_WAN22" <<'PY'
+python - "$ANIMATE_ROOT/models" "$WITH_720P" "$WITH_WAN22" "$ONLY_WAN22" "$WAN22_TRAIN" <<'PY'
 import os, shutil, sys, time
 from huggingface_hub import hf_hub_download
 
 models, with720, with22, only22 = sys.argv[1], sys.argv[2] == "1", sys.argv[3] == "1", sys.argv[4] == "1"
+train22 = sys.argv[5] == "1"
 COMFY22 = "Comfy-Org/Wan_2.2_ComfyUI_Repackaged"
 COMFY = "Comfy-Org/Wan_2.1_ComfyUI_repackaged"
 WAN = "Wan-AI/Wan2.1-I2V-14B-480P"
@@ -58,6 +62,9 @@ if only22:
     files = [f for f in files if f[2] in ("text_encoders", "vae")] + wan22
 elif with22:
     files += wan22
+if train22:
+    # Verified in the repo listing Nov 29 2026: 28.6 GB.
+    files = [(COMFY22, "split_files/diffusion_models/wan2.2_i2v_low_noise_14B_fp16.safetensors", "diffusion_models")]
 for repo, name, sub in files:
     dst = os.path.join(models, sub, os.path.basename(name))
     if os.path.exists(dst) and os.path.getsize(dst) > 0:

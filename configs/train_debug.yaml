@@ -1,6 +1,7 @@
-# Tiny run that fits a short partition: proves caching, training, saving and ComfyUI loading work.
+# Tiny Wan 2.2 low-noise run: proves caching, training, saving and ComfyUI loading work, and gives a
+# first base-vs-LoRA A/B (docs/plan-strategy-a-style-lora.md step 4-5).
 extends: train_base.yaml
-run_id: debug
+run_id: wan22_debug
 
 data:
   frames: 17
@@ -10,6 +11,6 @@ data:
 train:
   network_dim: 16
   network_alpha: 8
-  max_train_steps: 60
-  save_every_n_steps: 30
+  max_train_steps: 100
+  save_every_n_steps: 50
   blocks_to_swap: 10
