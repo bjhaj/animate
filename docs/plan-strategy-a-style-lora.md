@@ -24,6 +24,14 @@ Turn **one ink drawing + a text motion prompt into a short video that still look
 artist**. Finished, impressive pieces matter more than research rigor (the advisor's priority). A
 base-vs-LoRA comparison backs up the claim that the LoRA holds the artist's line better across the clip.
 
+**Central hypothesis (to be validated empirically):** restricting adaptation to Wan 2.2's low-noise
+expert lets the LoRA learn the artist's style while minimizing interference with the pretrained motion
+generation of the high-noise expert.
+
+**Scope (decided Nov 29):** the whole pipeline stays within **Wan 2.2 I2V-A14B**. Native I2V, low-noise
+only, multi-frame synthetic clips. Getting and evaluating a usable native I2V low-noise LoRA comes
+before anything else. Alternatives are listed under §11 Future work.
+
 **Success means:**
 1. Clips where the figure moves as the prompt describes (walking, wind in cloth, collapsing…), not just
    camera drift.
@@ -78,8 +86,10 @@ drawings barely move, or the camera slides". That is what result 3 showed.
 | D2 | Style LoRA on the **low-noise expert only**, timesteps **0–900**, `--preserve_distribution_shape` | Wan 2.2 splits I2V denoising at t=900: the high-noise expert (900–1000) sets layout and motion, the low-noise expert (0–900) renders detail. A LoRA that only touches the low-noise expert **can't damp motion by construction**, and line quality is a detail-level property. 0–900 is musubi's documented range for Wan 2.2 I2V low-noise training. |
 | D3 | Training flow shift **3** (not 5) | With musubi's shift sampling restricted to 0–900, shift 3 puts ~28% of samples in 0–600 (where strokes and hatching form) against ~16% for shift 5, which spends ~43% in 800–900. musubi notes training shift needn't match inference (Wan 2.2 I2V inference uses 5). |
 | D4 | **Explore with Lightx2v 4-step, render finals at ~20 steps without it**; test the LoRA both ways | Lightx2v is a distillation LoRA on both experts: 4 steps, CFG 1. It is fast but ignores the negative prompt at CFG 1 and tends to flatten fine texture. Our LoRA is trained against the plain low-noise expert, so it runs as trained without Lightx2v. Whether it survives stacking with Lightx2v is an open empirical question. |
-| D5 | Motion LoRAs (self-distillation, self-filmed footage turned into line art) are **deferred**; if built, they go on the **high-noise expert** | Keeps style and motion separable. Strategies B/C in `docs/lora-strategies.md`. |
+| D5 | **The high-noise expert keeps its pretrained weights.** Motion LoRAs (self-distillation, self-filmed line-art footage) are future work only (§11) | Keeps style and motion separable and tests the central hypothesis cleanly. |
 | D6 | Wan 2.1 is dropped except as the **motivating experiment** in the report | See §2. |
+| D7 | **No single-frame I2V training samples** (`include_stills: false`); multi-frame synthetic clips only | With I2V, a single frame is also the clean conditioning frame. Training on it offers a reconstruction shortcut (copy the condition) and gives no cross-frame supervision. |
+| D8 | **Stay within Wan 2.2 I2V.** No T2V training and no T2V-to-I2V LoRA transfer at this stage | Keep one native pipeline; transfer is future work (§11). |
 
 ## 4. Technical setup
 
@@ -194,7 +204,7 @@ Make the §2 observation fair before reporting it:
 
 | # | Risk | Signal | Mitigation |
 |---|---|---|---|
-| R1 | **Style effect too weak** with low-noise only, or I2V conditioning already preserves style so the LoRA adds little (threatens the core claim) | Step 5/7: style metrics ≈ base; no visible change | More steps / higher rank; widen to 0–950; strengthen captions; accept and reframe the claim around drift late in clips. Check *where* base drifts: if base holds style anyway, the LoRA's value is late-clip drift and Lightx2v-induced flattening. |
+| R1 | **Style effect too weak** with low-noise only, or I2V conditioning already preserves style so the LoRA adds little (threatens the core claim) | Step 5/7: style metrics ≈ base; no visible change | More steps / higher rank; widen to 0–950; strengthen captions; accept and reframe the claim around drift late in clips. (Stills and T2V transfer are *not* mitigations here; see D7/D8 and §11.) Check *where* base drifts: if base holds style anyway, the LoRA's value is late-clip drift and Lightx2v-induced flattening. |
 | R2 | **Lightx2v + our LoRA stack badly** (style washed out or artifacts) | Explore-mode A/B differs from final-mode A/B | Render finals without Lightx2v (already the plan); explore at 20 steps if needed. |
 | R3 | **Low-noise expert learns temporal stillness of detail** (cloth flutter, line boil smoothed away) | Motion ratio < 0.8 in local regions; fine motion looks "pasted" | P1 motion mix (more boil, fewer rigid moves); lower strength; earlier checkpoint. |
 | R4 | **Overfitting** a small corpus (73 drawings): the LoRA reproduces specific drawings or textures | Val renders converge to training drawings; hatching appears where it shouldn't | Checkpoint selection (§5 step 7); lower rank/steps. |
@@ -220,9 +230,22 @@ Make the §2 observation fair before reporting it:
 |---|---|---|
 | Is 0–900 the right range for a style LoRA? | Yes. It's Wan 2.2's official I2V split. | If the style is too weak, widen to 0–950. If fine motion is damped, narrow to 0–750. (Steps 5 and 7) |
 | Flow shift 3 or 5 for training? | 3, so more practice where strokes form (D3) | Only revisit if the style comes out coarse or blotchy |
-| Synthetic warp clips, stills, or both for the low-noise expert? | Warp clips with the P1 motion mix | If the style is weak, add a still-image dataset (musubi supports images) |
+| Synthetic warp clips, stills, or both for the low-noise expert? | **Decided: multi-frame clips only** (D7) | — |
 | Will 3000 steps overfit 55 drawings? | Possibly, which is why we save every 250 | Checkpoint selection in step 7 picks the best point, not the last |
 | Train the LoRA with Lightx2v applied? | No: train on the plain expert and test stacking | If the explore-mode A/B looks bad but final mode looks good, explore at 20 steps instead |
 | Is DINOv2 similarity a good stand-in for "my line"? | Partly; that's why stroke statistics and the blind ranking back it up | Check that metric rankings agree with the artist's own judgement on a few clips |
 | `--force_v2_1_time_embedding`? | Not used | Only if the main run runs out of memory |
 | Cache flags for Wan 2.2 (`--i2v`, no `--clip`)? | As documented by musubi | Confirmed by the debug run (step 4) |
+
+## 11. Future work
+
+- Training a **T2V low-noise style LoRA on the original still drawings** and transferring it to the I2V
+  low-noise expert.
+- **Modified I2V conditioning strategies** that prevent trivial reconstruction shortcuts (so that
+  single images could become useful training samples).
+- **Separate high-noise LoRA training** for structural artistic style or articulated motion (e.g.
+  Strategies B and C in `docs/lora-strategies.md`).
+- Training on **genuinely articulated animation sequences**.
+
+These are alternatives to investigate **only if the results of the current experiments justify
+them**. No implementation time or GPU resources are allocated to them now.

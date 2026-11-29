@@ -12,7 +12,13 @@ composition and motion, is never trained, so the style LoRA can't damp motion. A
 LoRA (Strategy B or C below) goes on the high-noise expert. Base-vs-LoRA comparisons are
 Wan 2.2 vs Wan 2.2 + LoRA.
 
-Open choices: training flow shift (3, or 5 = the official Wan 2.2 I2V value); whether the final pieces use the
+**Scope (Nov 29):** stay within Wan 2.2 I2V. Train a low-noise-only LoRA on multi-frame synthetic clips,
+with no single-frame samples (they let the model copy the clean conditioning frame and teach nothing across
+frames), and keep the high-noise expert's pretrained weights. Strategies B and C, T2V transfer and
+conditioning changes are **future work**, only if results justify them (see the plan's §11).
+
+Settled since then: flow shift **3**; finals at ~20 steps without Lightx2v, with the LoRA tested both ways.
+Previously open: training flow shift (3, or 5 = the official Wan 2.2 I2V value); whether the final pieces use the
 Lightx2v 4-step LoRAs (if so, every LoRA test uses them too).
 
 ## Finding: Wan 2.1 doesn't animate the drawings (Nov 27–28)

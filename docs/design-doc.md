@@ -167,6 +167,21 @@ The main test: on held-out drawings, run each method with the same prompts and s
 
 **Ablations, if time allows:** LoRA rank (16 vs 32), corpus size (half vs all), training data (stills only vs stills + warps vs + line-art motion clips), and drift across chained clips (base vs LoRA).
 
+## Future work
+
+The current pipeline stays within Wan 2.2 I2V-A14B: a low-noise-only LoRA on multi-frame synthetic clips, with the high-noise expert's pretrained weights preserved and no single-frame training samples. Possible next directions:
+
+- Training a **T2V low-noise style LoRA on the original still drawings** and transferring it to the I2V
+  low-noise expert.
+- **Modified I2V conditioning strategies** that prevent trivial reconstruction shortcuts (so that
+  single images could become useful training samples).
+- **Separate high-noise LoRA training** for structural artistic style or articulated motion (e.g.
+  Strategies B and C in `docs/lora-strategies.md`).
+- Training on **genuinely articulated animation sequences**.
+
+These are alternatives to investigate **only if the results of the current experiments justify
+them**. No implementation time or GPU resources are allocated to them now.
+
 ## Timeline
 
 The schedule is tight. The LoRA has to be trained by about Nov 30 to leave a week for evaluation, the final pieces, and the report.
