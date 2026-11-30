@@ -22,7 +22,7 @@ def test_train_commands(root):
     for flag in ("--task i2v-A14B", "--min_timestep 0", "--max_timestep 900", "--preserve_distribution_shape",
                  "--discrete_flow_shift 3.0", "--network_dim 32", "--network_alpha 16", "--fp8_base",
                  "--gradient_checkpointing", "--blocks_to_swap 8", "--multi_gpu", "--num_processes 2",
-                 "--save_every_n_steps 250", "--output_name wan22_lo_r32"):
+                 "--save_every_n_steps 250", "--output_name wan22_lo_r32", "--mixed_precision fp16"):
         assert flag in s, flag
     assert cmd[cmd.index("--dit") + 1].endswith("wan2.2_i2v_low_noise_14B_fp16.safetensors")
 
@@ -32,7 +32,7 @@ def test_wan21_reference_config(root):
     lat, _ = train.cache_commands(cfg)
     assert "--clip" in lat and "--i2v" in lat
     s = " ".join(train.train_command(cfg))
-    assert "--task i2v-14B" in s and "--max_timestep" not in s
+    assert "--task i2v-14B" in s and "--max_timestep" not in s and "--mixed_precision bf16" in s
 
 
 def test_train_dry_run_and_convert(root, capsys):

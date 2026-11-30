@@ -40,7 +40,7 @@ train:
   optimizer_type: adamw8bit
   max_train_steps: 3000
   save_every_n_steps: 250
-  mixed_precision: bf16
+  mixed_precision: fp16     # musubi requires fp16 (or no) for the fp16 Wan 2.2 DiT; bf16 is rejected
   fp8_base: true            # needed to fit 14B on one 80GB GPU with headroom
   gradient_checkpointing: true
   blocks_to_swap: 0         # raise (e.g. 10-20) if OOM; slower
