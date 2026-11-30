@@ -15,6 +15,7 @@ data:
   clips_per_drawing: 4
   strength: 1.0           # scales warp amplitudes
   motions: {pan: 1, rotate: 1, zoom: 1, sway: 1, breathe: 2, boil: 0, combo: 1}
+  boil_all: 0.0           # >0 adds line boil on top of EVERY clip (amplitude ~ boil_all x 0.6-1.2 px, on 2s/3s)
   # Stills are ~useless for I2V (a 1-frame clip is just the conditioning image). Off by default.
   include_stills: false
   stills_repeats: 1

@@ -70,9 +70,30 @@ def _render(img: np.ndarray, M: np.ndarray | None, disp: tuple[np.ndarray, np.nd
     return np.clip(out, 0.0, 1.0)
 
 
+def _boil_fields(shape: tuple[int, int], n_frames: int, amp: float, hold: int,
+                 rng: np.random.Generator) -> list[tuple[np.ndarray, np.ndarray] | None]:
+    """Per-frame line-boil displacement: a fresh small noise field every `hold` frames ("on twos/threes").
+    The first hold group stays untouched so frame 0 is the exact drawing."""
+    h, w = shape
+    out: list[tuple[np.ndarray, np.ndarray] | None] = []
+    field = None
+    for i in range(n_frames):
+        if i // hold == 0:
+            out.append(None)
+            continue
+        if i % hold == 0 or field is None:
+            cells = int(rng.integers(12, 20))
+            field = (amp * _noise_field((h, w), cells, rng), amp * _noise_field((h, w), cells, rng))
+        out.append(field)
+    return out
+
+
 def make_clip(img: np.ndarray, n_frames: int, motion: str, rng: np.random.Generator,
-              strength: float = 1.0) -> Clip:
-    """Generate one clip. `img` is float gray [0,1] on a white canvas. `strength` scales amplitudes."""
+              strength: float = 1.0, boil: float = 0.0, boil_rng: np.random.Generator | None = None) -> Clip:
+    """Generate one clip. `img` is float gray [0,1] on a white canvas. `strength` scales amplitudes.
+
+    `boil` > 0 adds line boil on top of the clip's motion (amplitude ~ boil x 0.6-1.2 px). It draws from
+    `boil_rng` when given, so the underlying motions stay identical to a run without boil."""
     check_frames(n_frames)
     if motion not in MOTIONS:
         raise ValueError(f"unknown motion {motion}; choose from {MOTIONS}")
@@ -139,19 +160,21 @@ def make_clip(img: np.ndarray, n_frames: int, motion: str, rng: np.random.Genera
         hold = int(rng.choice([2, 3]))
         amp = rng.uniform(0.6, 1.2) * s
         p.update(boil_hold=hold, boil_px=round(amp, 2))
-        field = None
-        for i in range(n_frames):
-            g = i // hold
-            if g == 0:
-                disps[i] = None
-                continue
-            if i % hold == 0 or field is None:
-                cells = int(rng.integers(12, 20))
-                field = (amp * _noise_field((h, w), cells, rng), amp * _noise_field((h, w), cells, rng))
-            disps[i] = field
+        disps = _boil_fields((h, w), n_frames, amp, hold, rng)
         desc = "hand-drawn line boil"
     else:  # combo: one camera-ish move plus breathing
         desc = add_affine(str(rng.choice(["pan", "zoom", "sway"]))) + ", " + add_breathe()
+
+    if boil > 0 and motion != "boil":
+        br = boil_rng if boil_rng is not None else rng
+        hold = int(br.choice([2, 3]))
+        amp = br.uniform(0.6, 1.2) * boil
+        p.update(boil_hold=hold, boil_px=round(amp, 2))
+        for i, b in enumerate(_boil_fields((h, w), n_frames, amp, hold, br)):
+            if b is not None:
+                d = disps[i]
+                disps[i] = b if d is None else (d[0] + b[0], d[1] + b[1])
+        desc += ", hand-drawn line boil"
 
     frames = [img.copy()]
     for i in range(1, n_frames):

@@ -39,6 +39,27 @@ def test_clip_properties(canvas, motion):
     assert clip.description
 
 
+@pytest.mark.parametrize("motion", ["pan", "breathe", "combo"])
+def test_boil_on_top_keeps_underlying_motion(canvas, motion):
+    plain = make_clip(canvas, 17, motion, np.random.default_rng(5))
+    boiled = make_clip(canvas, 17, motion, np.random.default_rng(5), boil=2.0, boil_rng=np.random.default_rng(9))
+    assert np.array_equal(boiled.frames[0], canvas)  # frame 0 stays the exact drawing
+    assert {k: v for k, v in boiled.params.items() if not k.startswith("boil")} == plain.params  # same motion
+    assert boiled.description == plain.description + ", hand-drawn line boil"
+    assert 1.2 <= boiled.params["boil_px"] <= 2.4 and boiled.params["boil_hold"] in (2, 3)
+    assert max(np.abs(b - p).mean() for b, p in zip(boiled.frames[1:], plain.frames[1:], strict=True)) > 1e-3
+    ink0 = (canvas < 0.5).mean()
+    assert all((f < 0.5).mean() == pytest.approx(ink0, rel=0.25) for f in boiled.frames)
+
+
+def test_boil_dataset_config(root):
+    from animate.common.config import load_config
+    cfg = load_config("configs/train_debug_boil.yaml")
+    assert cfg["run_id"] == "wan22_debug_boil" and cfg["data"]["boil_all"] == 2.0
+    assert cfg["data"]["frames"] == 17 and cfg["train"]["max_train_steps"] == 100  # same as wan22_debug
+    assert load_config("configs/train_debug.yaml")["data"]["boil_all"] == 0.0
+
+
 def test_frame_count_rule():
     for n in (5, 9, 33, 81):
         check_frames(n)

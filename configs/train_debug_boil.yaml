@@ -1,0 +1,8 @@
+# Mini LoRA with line boil on every training clip. Identical to train_debug.yaml (same drawings, same
+# underlying motions, same steps) except the boil, so A/B against wan22_debug isolates the effect of boil.
+# Boil strength 2.0 = the middle column of ~/applied_project/ab_test/boil_preview/boil_side_by_side.mp4.
+extends: train_debug.yaml
+run_id: wan22_debug_boil
+
+data:
+  boil_all: 2.0

@@ -71,6 +71,8 @@ def build(cfg: dict, force: bool = False) -> Path:
     check_frames(frames)
     weights = {**DEFAULT_WEIGHTS, **(d.get("motions") or {})}
     rng = np.random.default_rng(d.get("seed", 0))
+    boil = float(d.get("boil_all", 0.0))
+    boil_rng = np.random.default_rng(int(d.get("seed", 0)) + 1_000_003)  # separate stream: same motions as no-boil
     rows = [r for r in read_jsonl(d["manifest"])
             if r.get("split") in d.get("splits", ["train"]) and not r.get("exclude")]
     if d.get("limit"):
@@ -87,7 +89,7 @@ def build(cfg: dict, force: bool = False) -> Path:
             (stills / f"{r['id']}.txt").write_text(
                 make_caption(template, trigger=d.get("trigger") or cfg["trigger"], caption=r.get("caption", ""), motion=""))
         for k, motion in enumerate(sample_motions(int(d.get("clips_per_drawing", 4)), weights, rng)):
-            clip = make_clip(img, frames, motion, rng, float(d.get("strength", 1.0)))
+            clip = make_clip(img, frames, motion, rng, float(d.get("strength", 1.0)), boil=boil, boil_rng=boil_rng)
             name = f"{r['id']}_c{k}"
             write_video(vids / f"{name}.mp4", clip.frames, fps=fps)
             cap = make_caption(template, trigger=d.get("trigger") or cfg["trigger"], caption=r.get("caption", ""),
