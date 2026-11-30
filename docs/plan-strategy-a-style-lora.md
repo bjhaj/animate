@@ -235,6 +235,9 @@ Make the §2 observation fair before reporting it:
 | Train the LoRA with Lightx2v applied? | No: train on the plain expert and test stacking | If the explore-mode A/B looks bad but final mode looks good, explore at 20 steps instead |
 | Is DINOv2 similarity a good stand-in for "my line"? | Partly; that's why stroke statistics and the blind ranking back it up | Check that metric rankings agree with the artist's own judgement on a few clips |
 | `--force_v2_1_time_embedding`? | Not used | Only if the main run runs out of memory |
+| Synthetic line boil on every training clip? | **Decided Nov 29: no.** A boil mini LoRA (`train_debug_boil.yaml`, boil 2×) on the same 6 drawings/motions as `wan22_debug` added jitter the artist didn't want, lost the fabric movement, and lowered the figure-motion ratio on all 3 seeds (0.81–0.87 vs 0.88–0.93). | `data.boil_all` stays 0 |
+| Does the low-noise LoRA keep motion? | Yes so far: debug LoRA keeps 88–93% of figure motion across 3 seeds (Wan 2.1's full-range LoRA kept ~28%). Camera drift is lower with the LoRA on every seed, by varying amounts. | Track figure motion and drift across main-run checkpoints |
+| Does the seed matter more than the LoRA? | Yes for motion: seed-to-seed differences are as large as the LoRA's effect | Judge LoRAs on ≥3 seeds; sweep seeds for showcase pieces |
 | Cache flags for Wan 2.2 (`--i2v`, no `--clip`)? | As documented by musubi | Confirmed by the debug run (step 4) |
 
 ## 11. Future work
