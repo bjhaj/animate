@@ -193,3 +193,29 @@ rsync -av bjhaj@sol.asu.edu:/scratch/bjhaj/animate/outputs/ab/walk_test/ ~/appli
 - **Time:** explore ~1–2 min per clip, final ~6–8 min, plus ComfyUI startup (~2 min). Rerunning the same
   command skips finished clips.
 
+
+## Replay a ComfyUI video with our LoRA: `slurm/replay.sbatch`
+
+Every MP4 that ComfyUI saves contains the exact workflow that made it. Replay reads that workflow, adds our LoRA
+on the **low-noise branch only** (after the template's Lightx2v switch, so it works with Lightx2v on or off),
+and renders it at each LoRA strength. **Strength 0 sends the workflow unchanged**, so it should reproduce the
+original. The report says how closely it did. This is the cleanest LoRA test: the same framing, seed and
+settings as a clip you already like, with only the LoRA added.
+
+From the Mac: edit the top of `~/applied_project/ab_test/replay.sh`, then run it:
+`VIDEO`, `NAME`, `LORA`, `STRENGTHS`, `SEEDS` (`orig` and/or integers), `LIGHTX2V` (`orig`, `on`, `off`, or a list),
+`TRIGGER` (prepend `baazink style, `), and `LENGTH`. Results land in `~/applied_project/ab_test/results/replay_<NAME>/`.
+
+By hand on Sol:
+```bash
+sbatch slurm/replay.sbatch --video ../ab_inputs/v3.mp4 --lora wan22_debug/wan22_debug.safetensors \
+    --lightx2v orig,on --name v3_debug
+```
+
+- **Output:** `report.md` (the original's settings, the low-noise chain with the LoRA, motion per clip, and the
+  reproduction check), `side_by_side_lx-<mode>_seed-<seed>.mp4` (original | LoRA 0 | LoRA 1 when the
+  settings are unchanged), one folder per clip (including the exact `workflow.api.json` it sent), and `metrics.json`.
+- **The original drawing has to be in `/scratch/bjhaj/animate/comfy_input/`** under the name the workflow uses. It
+  is there if it was uploaded through the ComfyUI UI. Otherwise pass `--image`.
+- **Other overrides:** `--image` (a different drawing), `--prompt-file`/`--negative-file`, and `--length`. Everything else
+  stays as saved.

@@ -80,9 +80,13 @@ class MockComfy:
             self.history[pid] = {"outputs": {}, "status": {"status_str": "error", "completed": False,
                                  "messages": [["execution_error", {"exception_message": "boom"}]]}}
             return
-        _, i2v = self._node(prompt, "Image To Video")
+        try:
+            _, i2v = self._node(prompt, "Image To Video")
+        except KeyError:  # official template (replay): find it by class
+            i2v = next(n for n in prompt.values() if n["class_type"] == "WanImageToVideo")
         sid, save = self._node(prompt, "Save Frames")
         w, h, n = i2v["inputs"]["width"], i2v["inputs"]["height"], i2v["inputs"]["length"]
+        n = n if isinstance(n, int) else 9  # a link (template's duration*fps expression)
         prefix = save["inputs"]["filename_prefix"]
         sub, base = prefix.rsplit("/", 1)
         files = []
