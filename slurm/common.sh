@@ -98,25 +98,43 @@ PY
 }
 
 # start_comfy <port> <listen-addr> <output-dir>  -> sets COMFY_PID, waits until ready
+# Startup normally takes ~2 min. It has occasionally hung silently while loading nodes (Nov 29, two
+# nodes), so: wait up to COMFY_START_MIN (default 8) minutes, then dump every thread's Python stack into
+# the log (python -X faulthandler + SIGABRT) and restart, up to COMFY_START_TRIES (default 3) times.
+# COMFY_USER_DIR (optional): a private ComfyUI user directory (settings + its SQLite database) so headless
+# jobs running at the same time don't share one database file on /scratch. The interactive UI leaves it
+# unset and keeps the shared user directory (saved workflows, settings).
 start_comfy() {
-  local port="$1" listen="$2" outdir="$3"
+  local port="$1" listen="$2" outdir="$3" attempt
+  local log="$REPO/slurm/logs/comfy-${SLURM_JOB_ID:-local}-${port}.log"
+  local tries="${COMFY_START_TRIES:-3}" polls=$(( ${COMFY_START_MIN:-8} * 12 ))
   mkdir -p "$outdir"
-  (
-    activate comfyui
-    cd "$COMFYUI_DIR"
-    # Extra ComfyUI flags, e.g. COMFY_ARGS="--highvram" sbatch slurm/comfy_interactive.sbatch
-    # shellcheck disable=SC2086
-    exec python main.py --listen "$listen" --port "$port" --disable-auto-launch \
-      --output-directory "$outdir" --input-directory "$ANIMATE_ROOT/comfy_input" ${COMFY_ARGS:-}
-  ) > "$REPO/slurm/logs/comfy-${SLURM_JOB_ID:-local}-${port}.log" 2>&1 &
-  COMFY_PID=$!
-  export COMFY_PID
-  echo "ComfyUI pid $COMFY_PID on $listen:$port (log slurm/logs/comfy-${SLURM_JOB_ID:-local}-${port}.log)"
-  for _ in $(seq 1 180); do
-    if curl -sf "http://127.0.0.1:${port}/system_stats" >/dev/null; then echo "ComfyUI ready"; return 0; fi
-    if ! kill -0 "$COMFY_PID" 2>/dev/null; then echo "ComfyUI died; see log" >&2; return 1; fi
+  [[ -n "${COMFY_USER_DIR:-}" ]] && mkdir -p "$COMFY_USER_DIR" && echo "ComfyUI user dir: $COMFY_USER_DIR"
+  for attempt in $(seq 1 "$tries"); do
+    (
+      activate comfyui
+      cd "$COMFYUI_DIR"
+      # Extra ComfyUI flags, e.g. COMFY_ARGS="--highvram" sbatch slurm/comfy_interactive.sbatch
+      # shellcheck disable=SC2086
+      exec python -X faulthandler main.py --listen "$listen" --port "$port" --disable-auto-launch \
+        --output-directory "$outdir" --input-directory "$ANIMATE_ROOT/comfy_input" \
+        ${COMFY_USER_DIR:+--user-directory "$COMFY_USER_DIR"} ${COMFY_ARGS:-}
+    ) >> "$log" 2>&1 &
+    COMFY_PID=$!
+    export COMFY_PID
+    echo "ComfyUI pid $COMFY_PID on $listen:$port, attempt $attempt/$tries (log slurm/logs/$(basename "$log"))"
+    for _ in $(seq 1 "$polls"); do
+      if curl -sf "http://127.0.0.1:${port}/system_stats" >/dev/null; then echo "ComfyUI ready"; return 0; fi
+      if ! kill -0 "$COMFY_PID" 2>/dev/null; then echo "ComfyUI died; see log" >&2; return 1; fi
+      sleep 5
+    done
+    echo "ComfyUI not ready after ${COMFY_START_MIN:-8} min (attempt $attempt); stack dump -> log, restarting" >&2
+    echo "===== STACK DUMP: not ready after ${COMFY_START_MIN:-8} min (attempt $attempt) =====" >> "$log"
+    kill -ABRT "$COMFY_PID" 2>/dev/null || true
     sleep 5
+    kill -9 "$COMFY_PID" 2>/dev/null || true
+    wait "$COMFY_PID" 2>/dev/null || true
   done
-  echo "ComfyUI not ready after 15 min" >&2
+  echo "ComfyUI not ready after $tries attempts; see STACK DUMP in the log" >&2
   return 1
 }

@@ -16,6 +16,7 @@
 set -euo pipefail
 source slurm/common.sh
 PORT=$(free_port)
+export COMFY_USER_DIR="$ANIMATE_ROOT/cache/comfy_user/ab_${SLURM_JOB_ID:-local}${SLURM_ARRAY_TASK_ID:+_$SLURM_ARRAY_TASK_ID}"  # private DB per job
 start_comfy "$PORT" 127.0.0.1 "$ANIMATE_ROOT/comfy_output/ab_${SLURM_JOB_ID:-local}"
 trap 'kill $COMFY_PID 2>/dev/null || true' EXIT
 activate animate
