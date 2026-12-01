@@ -1,0 +1,19 @@
+\section{Data}
+\label{sec:data}
+
+% Sources: docs/design-doc.md (Data), configs/prep.yaml, src/animate/data_prep/.
+
+\subsection{Corpus}
+% 73 standalone ink drawings, photographed with a phone (EXIF rotation handled). Subjects, media (pen, wash).
+% Figure: a grid of 8-12 drawings.
+\todo{Describe the corpus; add figure \texttt{corpus\_grid.pdf}.}
+
+\subsection{Preparation}
+% clean.py: crop to content, deskew, flatten paper to white, level ink to near-black; grayscale + binarized variants.
+% normalize.py: pad (no distortion) to 832x480 landscape / 480x832 portrait (auto orientation).
+% Figure: before/after for 2-3 drawings (raw photo -> cleaned).
+\todo{Describe the steps; add figure \texttt{prep\_before\_after.pdf}.}
+
+\subsection{Split}
+% By drawing, seeded and stable: train \tbd{} / val \tbd{} / test \tbd{}. Test drawings are never seen in training.
+\todo{Fill in the split counts from the manifest.}

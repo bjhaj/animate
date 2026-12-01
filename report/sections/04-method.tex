@@ -1,0 +1,44 @@
+\section{Method}
+\label{sec:method}
+
+% Sources: docs/lora-strategies.md, docs/plan-strategy-a-style-lora.md (sections 2-4).
+
+\subsection{Motivation: why not \wanone{}}
+% Wan 2.1 turned complex motion prompts on ink drawings into camera drift rather than figure motion.
+% A 60-step full-range Wan 2.1 LoRA on our synthetic clips cut figure motion to about 28% of the base model.
+% (Experiment details and numbers in Section 6.1.)
+\todo{Two paragraphs; forward-reference the experiment.}
+
+\subsection{A style LoRA on the low-noise expert only}
+% Idea: the high-noise expert decides layout and motion; the low-noise expert draws lines, hatching, faces.
+% Train the LoRA only on the low-noise expert (timesteps 0-900, preserve distribution shape, discrete flow shift 3)
+% so it changes how motion is drawn, not what moves. High-noise expert untouched.
+\todo{Explain the placement argument; equation for the timestep range is optional.}
+
+\subsection{Training data: synthetic motion clips}
+% warp_clips.py: from each drawing, 4 clips x 33 frames (4n+1) of gentle motion (pan, zoom, sway, breathe,
+% smooth flow-field deformation). Frame 0 is the exact drawing; each frame resamples the original once so ink stays
+% crisp. Captions: "baazink style, black ink drawing, <caption>, <motion>". No single-frame stills (a still is just
+% the conditioning image). Line boil was tried and rejected (Section 6).
+\todo{Describe the clip generator; figure: one drawing and frames of 2 synthetic clips (figures/synthetic\_clips.pdf).}
+
+\subsection{Training setup}
+% musubi-tuner \cite{musubi}; fp16 low-noise DiT, mixed precision fp16; rank 32, alpha 16, lr 1e-4,
+% 3000 steps, checkpoint every 250; 1x A100 80GB; about \tbd{} h. Checkpoint chosen on val renders, not the last.
+\begin{table}[t]
+  \centering
+  \caption{Training configuration of the main LoRA (\texttt{wan22\_lo\_r32}).}
+  \label{tab:train}
+  \begin{tabular}{ll}
+    \toprule
+    Base model & \wantwo{} I2V-A14B, low-noise expert (fp16) \\
+    Timesteps & 0--900, discrete flow shift 3 \\
+    LoRA rank / alpha & 32 / 16 \\
+    Learning rate & $1\times10^{-4}$ \\
+    Steps & 3000 (checkpoint every 250) \\
+    Data & \tbd{} drawings $\times$ 4 clips $\times$ 33 frames \\
+    Hardware / time & 1$\times$ A100 80\,GB / \tbd{} h \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+\todo{Fill in time and drawing count after the run (job 2768845).}

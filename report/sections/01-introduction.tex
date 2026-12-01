@@ -1,0 +1,23 @@
+\section{Introduction}
+\label{sec:intro}
+
+% Sources: docs/design-doc.md (Overview, Scope and non-goals).
+% Points to make:
+%  - Goal: draw one pose in ink, write a short motion prompt, get a clip that looks like I drew every frame.
+%  - Why it is hard: general I2V models animate the drawing but drift toward generic line art as the clip goes on
+%    (line weight, hatching, faces get "redrawn"); and on ink drawings, motion prompts often become camera moves.
+%  - Core claim tested: a model adapted on a small set of one artist's drawings holds that artist's line quality
+%    across a clip better than the base model, without losing motion.
+%  - Project pivot (Nov 17): from keyframe inbetweening to image-to-video, because the corpus is standalone drawings.
+%  - Contributions list (bullets): pipeline on ASU Sol; low-noise-only style LoRA for Wan 2.2; motion-retention and
+%    style-drift evaluation; finished animated pieces.
+
+\todo{Draft from the design doc overview.}
+
+\paragraph{Contributions.}
+\begin{itemize}
+  \item \todo{An end-to-end pipeline on ASU Sol: scanned drawing + prompt $\rightarrow$ finished clip.}
+  \item \todo{A style LoRA on \wantwo{}'s low-noise expert only, trained on synthetic motion clips of my drawings.}
+  \item \todo{Evidence that this placement keeps motion (vs.\ a full-range \wanone{} LoRA) and reduces style drift.}
+  \item \todo{A set of finished animated pieces from new drawings.}
+\end{itemize}

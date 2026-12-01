@@ -1,0 +1,20 @@
+\section{System}
+\label{sec:system}
+
+% Sources: README, docs/comfy-on-sol.md, CLAUDE.md, slurm/.
+% Figure: pipeline diagram (drawing -> prep -> ComfyUI workflow [high expert -> low expert + LoRA] -> clip -> eval).
+
+\subsection{Running on ASU Sol}
+% Slurm jobs on A100s; everything on /scratch; conda envs; ComfyUI interactive (SSH tunnel) and headless.
+\todo{One page max.}
+
+\subsection{Inference workflow}
+% Native ComfyUI Wan 2.2 I2V graph: two samplers (high: steps 0..k with noise; low: k..end), LoRA on the low chain
+% after Lightx2v; shift 5; 81 frames at 16 fps; explore and final modes.
+\todo{Describe; figure of the node graph (screenshot, simplified).}
+
+\subsection{Tools for controlled comparisons}
+% A/B tool: same drawing, prompt, seed; LoRA strengths 0 vs 1; motion metrics; side-by-sides.
+% Replay tool: reads the workflow embedded in a ComfyUI MP4 and re-renders it with the LoRA added;
+% strength 0 reproduced the original (mean abs. difference 0.007).
+\todo{Describe; emphasize that every comparison changes one thing at a time.}

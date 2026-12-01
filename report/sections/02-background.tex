@@ -1,0 +1,24 @@
+\section{Background}
+\label{sec:background}
+
+% Keep it short (1-1.5 pages): just enough for the method to make sense.
+
+\subsection{Video diffusion and flow matching}
+% Rectified flow / flow matching \cite{lipman2023flow,liu2023rectified}; noise level sigma in [0,1];
+% the timestep "shift" that spends more steps at high noise \cite{esser2024scaling}. We use shift 5 at inference.
+\todo{Flow matching in two paragraphs; define noise level and shift.}
+
+\subsection{Wan image-to-video models}
+% Wan \cite{wan2025}: 2.1 I2V-14B (single model, CLIP-vision + text conditioning).
+% Wan 2.2 I2V-A14B: two 14B experts (mixture of experts by noise level). The high-noise expert handles the
+% noisiest steps (layout, motion); the low-noise expert refines detail. Official handover at t = 0.9.
+\todo{Describe 2.1 vs.\ 2.2 and the two-expert split; a small diagram helps (figure: noise axis with the handover).}
+
+\subsection{LoRA adaptation}
+% LoRA \cite{hu2022lora}: low-rank updates to attention/MLP weights; rank, alpha, strength at inference.
+\todo{One paragraph.}
+
+\subsection{Step distillation (Lightx2v)}
+% 4-step distilled LoRAs for Wan 2.2 (one per expert) \cite{lightx2v}; trade-off: speed and crisp output vs.\
+% diversity / fine motion; distillation background \cite{yin2024dmd}. Our "explore" vs "final" render modes.
+\todo{One paragraph; define explore mode (Lightx2v, 4 steps, CFG 1) and final mode (20 steps, CFG 3.5).}

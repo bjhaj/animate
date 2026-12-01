@@ -1,0 +1,51 @@
+\section{Experiments}
+\label{sec:experiments}
+
+% Sources: docs/plan-strategy-a-style-lora.md (sections 6, 10), outputs/ab/*, outputs/replay/*.
+% Rule: same drawing, prompt, negative, seed, resolution, length and mode; change one thing at a time.
+
+\subsection{Metrics}
+% Motion: camera drift (phase correlation, px); figure motion (residual change after removing the drift);
+% motion ratio = LoRA / base, target >= 0.8.
+% Style: DINOv2 \cite{oquab2024dinov2} similarity to the corpus per frame; style drift = slope over frame index
+% (headline); stroke statistics (width, ink density); CLIP \cite{radford2021clip} prompt score as a sanity check.
+\todo{Define each metric precisely (one equation each for motion ratio and style drift).}
+
+\subsection{\wanone{} vs.\ \wantwo{}: motion on ink drawings}
+\todo{Existing clips and numbers; say they are informal if the controlled rerun is cut.}
+
+\subsection{Debug LoRA: does the low-noise placement keep motion?}
+% 6 drawings x 2 clips x 17 frames, 100 steps, rank 16. Old man drawing, prompt 3, explore mode, seeds 1-3:
+% figure-motion ratio 0.896 / 0.928 / 0.88; camera drift lower with LoRA on all seeds
+% (23.4->20.2, 14.7->2.8, 24.4->18.3 px). Wan 2.1 full-range LoRA kept ~28%.
+\begin{table}[t]
+  \centering
+  \caption{Motion with the debug LoRA (strength 1) vs.\ the base model, same seed, explore mode.}
+  \label{tab:debug-motion}
+  \begin{tabular}{lccc}
+    \toprule
+    Seed & Figure-motion ratio & Drift base (px) & Drift LoRA (px) \\
+    \midrule
+    1 & 0.896 & 23.4 & 20.2 \\
+    2 & 0.928 & 14.7 & 2.8 \\
+    3 & 0.880 & 24.4 & 18.3 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+\todo{Text around the table; note the old man drawing is in the training split, so this is a motion check, not a
+style generalization result. Note seed-to-seed variance is as large as the LoRA effect.}
+
+\subsection{Ablation: synthetic line boil}
+% Boil mini LoRA (boil on every clip, ~2.3 px on twos/threes), same 6 drawings/motions. With the boil phrase:
+% ratios 0.81 / 0.872 / 0.866 vs 0.88-0.93; visually added jitter and lost fabric movement -> rejected.
+\todo{Short paragraph + one frame-strip figure.}
+
+\subsection{Checkpoint selection}
+\todo{Tue Dec 1: val drawings x 3 prompts x checkpoints \{1000..3000\} x strengths \{0, 0.7, 1\}; explore and final.}
+
+\subsection{Base vs.\ LoRA on held-out drawings}
+\todo{Wed Dec 2: test split only, seeds 1--3; style similarity, style drift, stroke stats, motion ratio.
+Main results table + per-frame style-similarity plot.}
+
+\subsection{Render modes}
+\todo{If tested: explore vs.\ final vs.\ hybrid (high-noise without Lightx2v, low-noise with), same seed.}
