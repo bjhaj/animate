@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -57,6 +58,69 @@ def test_val_checkpoint_order(tmp_path):
     v = val_renders.checkpoint_variants(tmp_path / "loras", "r")
     assert [x["variant"] for x in v] == ["step000250", "step000500", "final"]
     assert v[0]["lora_name"] == "r/r-step00000250.safetensors"
+    # --steps: numbered saves; the final save stands in for the last step only when it isn't saved by number
+    assert [x["variant"] for x in val_renders.pick_steps(v, [500])] == ["step000500"]
+    picked = val_renders.pick_steps(v, [250, 750])
+    assert [x["variant"] for x in picked] == ["step000250", "step000750"]
+    assert picked[1]["lora_name"] == "r/r.safetensors"
+    with pytest.raises(SystemExit):
+        val_renders.pick_steps(v, [300, 750])
+
+
+def test_val_renders_jobs(root, tmp_path):
+    from animate.common.images import write_gray
+    from animate.common.jsonl import read_jsonl, write_jsonl
+
+    loras = tmp_path / "loras" / "r"
+    loras.mkdir(parents=True)
+    for n in ("r-step00000500.safetensors", "r-step00001000.safetensors", "r.safetensors"):
+        (loras / n).write_bytes(b"")
+    rows = []
+    for i in range(3):
+        p = write_gray(tmp_path / f"v{i}.png", np.ones((832, 480), np.float32))
+        rows.append({"id": f"v{i}", "split": "val", "normalized": {"480p": {"gray": str(p)}}})
+    rows.append({"id": "t0", "split": "train", "normalized": {"480p": {"gray": str(p)}}})
+    man = write_jsonl(tmp_path / "manifest.jsonl", rows)
+    cfg_path = tmp_path / "infer.yaml"
+    cfg_path.write_text(f"extends: {Path('configs/infer_wan22.yaml').resolve()}\npaths:\n  manifest: {man}\n")
+    out = tmp_path / "jobs.jsonl"
+    val_renders.main(["--config", str(cfg_path), "--run", "r", "--lora-dir", str(tmp_path / "loras"),
+                      "--steps", "500,1000", "--mode", "explore", "--limit", "2", "--prompt-idx", "0,2",
+                      "--seeds", "1,2", "--out", str(out)])
+    jobs = list(read_jsonl(out))
+    assert len(jobs) == 2 * 2 * 2 * 3  # drawings x prompts x seeds x (base + 2 checkpoints)
+    assert {j["drawing"] for j in jobs} == {"v0", "v1"} and {j["prompt_index"] for j in jobs} == {0, 2}
+    j = next(j for j in jobs if j["variant"] == "step001000" and j["prompt_index"] == 2 and j["seed"] == 2)
+    assert j["id"] == "v0__p2__s2__step001000"
+    assert j["lora_name"] == "r/r-step00001000.safetensors" and j["length"] == 81
+    assert j["mode"] == "explore" and j["lightx2v"] is True and j["steps"] == 4 and j["cfg"] == 1.0
+    assert next(j for j in jobs if j["variant"] == "base")["lora_name"] is None
+
+
+def test_ckpt_compare(tmp_path):
+    from animate.common.images import write_rgb
+    from animate.train import ckpt_compare
+
+    batch = tmp_path / "val_x"
+    base_img = np.ones((64, 48, 3), np.float32)
+    base_img[20:40, 10:30] = 0.0
+    for variant, amp in (("base", 4), ("step000500", 2), ("step001000", 4)):
+        d = batch / f"v0__p0__s1__{variant}"
+        (d / "frames").mkdir(parents=True)
+        for t in range(9):
+            f = base_img.copy()
+            f[20 + (t * amp) % 8: 24 + (t * amp) % 8, 32:40] = 0.0  # a moving block = figure motion
+            write_rgb(d / "frames" / f"{t:05d}.png", f)
+        (d / "job.json").write_text(json.dumps({"status": "ok", "drawing": "v0", "prompt_index": 0, "seed": 1,
+                                                "variant": variant, "prompt": "p", "mode": "explore"}))
+    res = ckpt_compare.analyse(batch, fps=8)
+    g = res["groups"][0]
+    assert [c["variant"] for c in g["clips"]] == ["base", "step000500", "step001000"]
+    assert g["clips"][0]["motion_ratio"] == 1.0
+    assert set(res["summary"]) == {"step000500", "step001000"}
+    assert Path(g["side_by_side"]).exists()
+    report = ckpt_compare.write_report(batch, res).read_text()
+    assert "| step 1000 |" in report and "side_by_side/v0__p0__s1__explore.mp4" in report
 
 
 def lines_image(width_px: int, size=(240, 320)) -> np.ndarray:
