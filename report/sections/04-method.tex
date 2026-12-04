@@ -24,7 +24,7 @@
 
 \subsection{Training setup}
 % musubi-tuner \cite{musubi}; fp16 low-noise DiT, mixed precision fp16; rank 32, alpha 16, lr 1e-4,
-% 3000 steps, checkpoint every 250; 1x A100 80GB; about \tbd{} h. Checkpoint chosen on val renders, not the last.
+% 3000 steps, checkpoint every 250; 1x A100 80GB; 10 h 13 min, final avg loss 0.0085. Checkpoint chosen on val renders, not the last.
 \begin{table}[t]
   \centering
   \caption{Training configuration of the main LoRA (\texttt{wan22\_lo\_r32}).}
@@ -36,9 +36,8 @@
     LoRA rank / alpha & 32 / 16 \\
     Learning rate & $1\times10^{-4}$ \\
     Steps & 3000 (checkpoint every 250) \\
-    Data & \tbd{} drawings $\times$ 4 clips $\times$ 33 frames \\
-    Hardware / time & 1$\times$ A100 80\,GB / \tbd{} h \\
+    Data & 55 drawings $\times$ 4 clips $\times$ 33 frames (220 clips) \\
+    Hardware / time & 1$\times$ A100 80\,GB / 10.2\,h (12.3\,s per step) \\
     \bottomrule
   \end{tabular}
 \end{table}
-\todo{Fill in time and drawing count after the run (job 2768845).}
