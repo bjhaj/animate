@@ -11,7 +11,7 @@ data:
   clips_per_drawing: 4     # 55 drawings x 4 = 220 camera-move clips
   motions: {pan: 1, rotate: 1, zoom: 1, sway: 0, breathe: 0, boil: 0, combo: 0}
   extra_datasets:
-    - video_directory: ${ANIMATE_ROOT}/data/blender/ink_v1/train   # 124 clips x 2 repeats = 248: ~50/50 with the drawings
+    - video_directory: ${ANIMATE_ROOT}/data/blender/ink_v2/train   # 124 clips x 2 repeats = 248: ~50/50 with the drawings
       num_repeats: 2
 
 train:

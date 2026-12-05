@@ -8,7 +8,7 @@ run_id: wan22_L_ink_r16
 data:
   drawings: false          # no warp clips from the drawings: Blender clips only
   extra_datasets:
-    - video_directory: ${ANIMATE_ROOT}/data/blender/ink_v1/train   # 124 clips, 33 frames, captions without trigger
+    - video_directory: ${ANIMATE_ROOT}/data/blender/ink_v2/train   # 124 clips, 33 frames, captions without trigger
       num_repeats: 1
 
 train:

@@ -24,8 +24,10 @@ qa_max_cloak_slip_m: null
 # be confused with the artist's drawings (they go in via data.extra_datasets).
 caption:
   prefix: black ink drawing
-  subject: {bare: a bald old man in a long cloak, face: a hooded old man in a long cloak}   # by params.head
-  suffix: the hatched shading shifts with the folds of the cloak
+  # No cloak wording (Dec 5 review): in many long one-shots (pick up, lift, kneel, sit, zombie walk) the cloak sim
+  # collapsed to a scrap or fell off before the clip, so captions only name what is always there.
+  subject: {bare: a bald old man, face: a hooded old man}   # by params.head
+  suffix: null
   framing: {full: full figure, half: waist-up, bust: head and shoulders}
 
 # Motions, grouped by what they do to the shading (Dec 4 review). Mixamo: {file, action, clips}; action completes
