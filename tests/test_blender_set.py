@@ -108,3 +108,43 @@ def test_finish_composites_on_white_and_collect(cfg, capsys):
     assert 0 not in missing and len(missing) == len(bs.sample_jobs(cfg)) - 1
     assert job["split"] == "train"
     assert (sdir / "sheet.png").is_file() and len((sdir / "clips.jsonl").read_text().splitlines()) == 1
+
+
+def test_finish_rejects_clips_whose_cloak_slipped(cfg, capsys):
+    import json
+    cfg = {**cfg, "frames": 5, "qa_max_cloak_slip_m": 0.10}   # automatic rejection is opt-in
+    sdir = bs.sample(cfg).parent
+    jobs = bs.sample_jobs(cfg)
+    for idx, slip in ((0, 0.04), (1, 0.31)):
+        rdir = sdir / "renders" / jobs[idx]["id"]
+        (rdir / "frames").mkdir(parents=True)
+        for k in range(5):
+            cv2.imwrite(str(rdir / "frames" / f"{k:05d}.png"), np.zeros((64, 48, 4), np.uint8))
+        (rdir / "params.json").write_text(json.dumps({"qa": {"cloak_slip_max_m": slip}}))
+    assert bs.finish(sdir, 0) == bs.clip_path(sdir, jobs[0])              # within the limit: training clip
+    bad = bs.finish(sdir, 1)
+    assert bad == bs.rejected_path(sdir, jobs[1]) and not bs.clip_path(sdir, jobs[1]).exists()
+    assert "0.31" in bad.with_suffix(".why").read_text()
+    capsys.readouterr()
+    bs.main(["argv", "--set", str(sdir), "--index", "1", "--skip-done"])   # rejected clips aren't re-rendered
+    assert capsys.readouterr().out == ""
+    missing = bs.collect(sdir, sheet=False)
+    assert 0 not in missing and 1 not in missing
+    assert "rejected by QA (1" in capsys.readouterr().out
+
+
+def test_manual_reject_moves_clip_out_of_training(cfg, capsys):
+    cfg = {**cfg, "frames": 5}
+    sdir = bs.sample(cfg).parent
+    job = bs.sample_jobs(cfg)[0]
+    fdir = sdir / "renders" / job["id"] / "frames"
+    fdir.mkdir(parents=True)
+    for k in range(5):
+        cv2.imwrite(str(fdir / f"{k:05d}.png"), np.zeros((64, 48, 4), np.uint8))
+    assert bs.finish(sdir, 0) == bs.clip_path(sdir, job)     # no automatic rejection by default
+    bs.main(["reject", "--set", str(sdir), "--index", "0", "--why", "cloak off"])
+    assert not bs.clip_path(sdir, job).exists() and bs.rejected_path(sdir, job).is_file()
+    assert bs.rejected_path(sdir, job).with_suffix(".why").read_text().strip() == "cloak off"
+    capsys.readouterr()
+    bs.main(["argv", "--set", str(sdir), "--index", "0", "--skip-done"])
+    assert capsys.readouterr().out == ""

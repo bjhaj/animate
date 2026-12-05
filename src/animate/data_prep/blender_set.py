@@ -167,6 +167,7 @@ def sample(cfg: dict, force: bool = False) -> Path:
             log.warning("not in config (skipped): %s", f.name)
     jobs = sample_jobs(cfg)
     meta = {k: cfg[k] for k in ("name", "mixamo_dir", "frames", "fps", "res")}
+    meta["qa_max_cloak_slip_m"] = cfg.get("qa_max_cloak_slip_m")   # None = no automatic rejection
     write_json(out / "set.json", meta)
     write_jsonl(jobs_path, jobs)
     n_val = sum(j["split"] == "val" for j in jobs)
@@ -214,24 +215,73 @@ def clip_path(sdir: Path, job: dict) -> Path:
     return sdir / job["split"] / f"{job['id']}.mp4"
 
 
+def rejected_path(sdir: Path, job: dict) -> Path:
+    return sdir / "rejected" / f"{job['id']}.mp4"
+
+
+def qa_problem(meta: dict, render_params: dict) -> str | None:
+    """Why a rendered clip must not be used for training, or None. Cloak slip: the cloak's shoulder rings moved
+    off the chest (slid off the shoulders, or was pushed into the body) by more than the set's limit."""
+    slip = (render_params.get("qa") or {}).get("cloak_slip_max_m")
+    limit = meta.get("qa_max_cloak_slip_m")
+    if slip is not None and limit is not None and slip > float(limit):
+        return f"cloak slipped {slip:.2f} m > {limit:.2f} m"
+    return None
+
+
 def finish(sdir: Path, index: int) -> Path:
+    """Composite the renders into the training clip, or into rejected/ (with a .why file) if the QA check fails."""
+    import json
+
     from animate.common.video import write_video
     meta, jobs = _load_set(sdir)
     job = jobs[index]
-    frames = composite(sdir / "renders" / job["id"] / "frames")
+    rdir = sdir / "renders" / job["id"]
+    frames = composite(rdir / "frames")
     if len(frames) != int(meta["frames"]):
         raise SystemExit(f"{job['id']}: {len(frames)} frames rendered, expected {meta['frames']}")
-    path = write_video(clip_path(sdir, job), frames, fps=float(meta["fps"]))
+    pfile = rdir / "params.json"
+    problem = qa_problem(meta, json.loads(pfile.read_text())) if pfile.is_file() else None
+    out = rejected_path(sdir, job) if problem else clip_path(sdir, job)
+    path = write_video(out, frames, fps=float(meta["fps"]))
     path.with_suffix(".txt").write_text(job["caption"])
+    if problem:
+        path.with_suffix(".why").write_text(problem + "\n")
+        print(f"REJECTED {job['id']}: {problem}")
     return path
+
+
+def reject(sdir: Path, indices: list[int], why: str) -> list[Path]:
+    """Move finished clips out of train/ or val/ into rejected/ (with a .why), after reviewing the contact sheet.
+    Rejected clips are never used for training and are skipped by re-renders."""
+    _, jobs = _load_set(sdir)
+    moved = []
+    for i in indices:
+        src, dst = clip_path(sdir, jobs[i]), rejected_path(sdir, jobs[i])
+        if not src.is_file():
+            print(f"  {i}: no finished clip at {src} (skipped)")
+            continue
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        src.replace(dst)
+        if src.with_suffix(".txt").is_file():
+            src.with_suffix(".txt").replace(dst.with_suffix(".txt"))
+        dst.with_suffix(".why").write_text(why + "\n")
+        moved.append(dst)
+        print(f"  {i}: rejected ({why})")
+    return moved
 
 
 def collect(sdir: Path, sheet: bool = True) -> list[int]:
     """Report status; write clips.jsonl of finished clips and a contact sheet (middle frames). Returns missing indices."""
     meta, jobs = _load_set(sdir)
-    done, missing = [], []
+    done, missing, rejected = [], [], []
     for j in jobs:
-        (done if clip_path(sdir, j).is_file() else missing).append(j)
+        if clip_path(sdir, j).is_file():
+            done.append(j)
+        elif rejected_path(sdir, j).is_file():
+            rejected.append(j)
+        else:
+            missing.append(j)
     write_jsonl(sdir / "clips.jsonl", [{**j, "clip": str(clip_path(sdir, j))} for j in done])
     by = {}
     for j in done:
@@ -239,6 +289,11 @@ def collect(sdir: Path, sheet: bool = True) -> list[int]:
         by[(j["split"], j["motion"])] += 1
     for (split, motion), n in sorted(by.items()):
         print(f"  {split:5s} {n:3d}  {motion}")
+    if rejected:
+        print(f"rejected by QA ({len(rejected)}, kept out of training; see rejected/*.why):")
+        for j in rejected:
+            why = rejected_path(sdir, j).with_suffix(".why")
+            print(f"  {j['index']:4d} {j['motion']:28s} {why.read_text().strip() if why.is_file() else ''}")
     print(f"{len(done)}/{len(jobs)} clips done")
     if missing:
         idx = ",".join(str(j["index"]) for j in missing)
@@ -272,6 +327,10 @@ def main(argv: list[str] | None = None) -> None:
         s.add_argument("--index", type=int, required=True)
         if name == "argv":
             s.add_argument("--skip-done", action="store_true", help="print nothing if the clip is already finished")
+    s = sub.add_parser("reject", help="move reviewed bad clips to rejected/")
+    s.add_argument("--set", required=True)
+    s.add_argument("--index", required=True, help="comma-separated clip indices, e.g. 7,12,98")
+    s.add_argument("--why", required=True)
     s = sub.add_parser("collect")
     s.add_argument("--set", required=True)
     s.add_argument("--no-sheet", action="store_true")
@@ -283,10 +342,14 @@ def main(argv: list[str] | None = None) -> None:
         sample(load_config(a.config), force=a.force)
     elif a.cmd == "argv":
         meta, jobs = _load_set(Path(a.set))
-        if not (a.skip_done and clip_path(Path(a.set), jobs[a.index]).is_file()):
+        j = jobs[a.index]
+        finished = clip_path(Path(a.set), j).is_file() or rejected_path(Path(a.set), j).is_file()
+        if not (a.skip_done and finished):
             sys.stdout.write("\n".join(job_argv(meta, jobs[a.index], Path(a.set))) + "\n")
     elif a.cmd == "finish":
         print(finish(Path(a.set), a.index))
+    elif a.cmd == "reject":
+        reject(Path(a.set), [int(x) for x in a.index.split(",") if x.strip()], a.why)
     elif a.cmd == "collect":
         collect(Path(a.set), sheet=not a.no_sheet)
     elif a.cmd == "preview":

@@ -322,12 +322,41 @@ def bone_world(arm, name: str) -> Vector:
     return arm.matrix_world @ pb.head
 
 
-def make_cloak(arm, length: float, open_deg: float = 0.0):
+def _torso_points(bodies) -> np.ndarray:
+    """World xyz of the body/clothing vertices at the current frame, without arms and hands (their dominant vertex
+    group is an arm/hand bone): what the cloak must fit around."""
+    dg = bpy.context.evaluated_depsgraph_get()
+    pts = []
+    for o in bodies:
+        names = {g.index: g.name for g in o.vertex_groups}
+        ev = o.evaluated_get(dg)
+        mw = ev.matrix_world
+        same = len(ev.data.vertices) == len(o.data.vertices)
+        for i, ve in enumerate(ev.data.vertices):
+            if same and o.data.vertices[i].groups:
+                g = max(o.data.vertices[i].groups, key=lambda g: g.weight)
+                n = names.get(g.group, "")
+                if "Arm" in n or "Hand" in n:
+                    continue
+            p = mw @ ve.co
+            pts.append((p.x, p.y, p.z))
+    return np.array(pts)
+
+
+def make_cloak(arm, length: float, open_deg: float = 0.0, ground: float | None = None, bodies=None):
     """Cloak: a yoke from a pinned neck ring over the shoulders, then a long drape; follows the chest bone."""
     sc = bpy.context.scene
     sc.frame_set(int(sc.frame_start))
     neck = bone_world(arm, "mixamorig:Neck")
     cx, cy = neck.x, neck.y
+    if ground is not None:
+        # Keep the hem >= 22 cm above the floor (mid-shin). A hem at or under the floor starts the cloth inside the
+        # floor collider, or drags it along the floor under the feet; either throws the cloak off (Dec 4 pilot:
+        # 1.4 m on the shorter, hunched Ch01 reached 4 cm below the floor).
+        max_len = (neck.z - 0.04) - (ground + 0.22)
+        if length > max_len:
+            print(f"cloak: length {length:.2f} m -> {max_len:.2f} m (hem 22 cm above the floor)")
+            length = max_len
     # A yoke closes the top: from a small ring around the neck the cloth slopes out over the shoulders, then falls.
     # (An open tube with its rim at shoulder height showed as a hard line across the shoulders.) The body part starts
     # wide enough to clear the arms; a narrow drape caught the swinging forearms and bunched up at the chest.
@@ -339,6 +368,25 @@ def make_cloak(arm, length: float, open_deg: float = 0.0):
     for r in range(1, rings):
         t = r / (rings - 1)
         profile.append((neck.z - 0.04 - t * length, 0.27 + 0.13 * t ** 0.8, 0.18 + 0.16 * t ** 0.8))
+    if bodies:
+        # Fit the character: every ring (except the pinned neck ring) clears the torso/clothes at its height by >= 3 cm,
+        # and the drape never narrows going down. The default sizes were made for the slim X Bot; on the bulkier
+        # Ch01 the shoulder ring started inside the chest and the cloth was pushed in through the body (Dec 4 pilot).
+        P = _torso_points(bodies)
+        grown = 1.0
+        for i in range(1, len(profile)):
+            z, rx, ry = profile[i]
+            sl = P[np.abs(P[:, 2] - z) < 0.03]
+            if len(sl):
+                s = float(np.sqrt(((sl[:, 0] - cx) / rx) ** 2 + ((sl[:, 1] - cy) / ry) ** 2).max())
+                if s * 1.0 > 1.0 - 0.03 / min(rx, ry):
+                    rx, ry = rx * s + 0.03, ry * s + 0.03
+                    grown = max(grown, s)
+            if i >= yoke:                                   # the drape never narrows going down
+                rx, ry = max(rx, profile[i - 1][1]), max(ry, profile[i - 1][2])
+            profile[i] = (z, rx, ry)
+        if grown > 1.0:
+            print(f"cloak: fitted to the body (rings up to {grown:.2f}x the default size)")
     bm = bmesh.new()
     grid = []
     for z, rx, ry in profile:
@@ -380,7 +428,7 @@ def make_cloak(arm, length: float, open_deg: float = 0.0):
     cs.bending_stiffness = 0.15
     cs.air_damping = 3.0
     cs.vertex_group_mass = "pin"
-    cs.pin_stiffness = 2.0
+    cs.pin_stiffness = 6.0       # 2 let a cloak caught by the legs/floor slide off the shoulders
     cc = mod.collision_settings
     cc.distance_min = 0.012
     cc.collision_quality = 5
@@ -391,7 +439,12 @@ def make_cloak(arm, length: float, open_deg: float = 0.0):
     # Slightly thicker shell so it reads as heavy cloth in the toon shading.
     sol = cloak.modifiers.new("Solidify", "SOLIDIFY")
     sol.thickness = 0.008
-    cloak.modifiers.new("Smooth", "SUBSURF").levels = 1
+    sub = cloak.modifiers.new("Smooth", "SUBSURF")
+    sub.levels = sub.render_levels = 1
+    # Render-only, so the viewport depsgraph (which steps the sim) keeps the cloth's own vertices and indices for the
+    # QA check in main(); renders still get the thickness and smoothing.
+    sol.show_viewport = sub.show_viewport = False
+    cloak["qa_verts"] = [(yoke - 2) * segs, (yoke + 2) * segs]   # shoulder rings: never cut by the front opening
     cloak.modifiers.new("Collision", "COLLISION")            # the hood's cowl rests on the cloak
     cloak.collision.thickness_outer = 0.01
     return cloak
@@ -955,7 +1008,7 @@ def main() -> None:
     if args.stick != "none":   # before any cloth exists: finding the gripping hand steps through frames
         objs.append(make_stick(arm, args.stick, feet_z(bodies)))
     if args.cloak:
-        objs.append(make_cloak(arm, args.cloak_len, args.cloak_open))
+        objs.append(make_cloak(arm, args.cloak_len, args.cloak_open, ground=feet_z(bodies), bodies=bodies))
     hood_top = None
     if args.hood and args.head != "bare":
         hood = make_hood(arm, face=args.head == "face")
@@ -976,9 +1029,28 @@ def main() -> None:
         fig_h += max(0.0, top_max - top0)
         setup_render(args, Vector((hips.x, hips.y, fig_h * 0.5)), fig_h)
     else:  # frame from the top of the head down to the waist (half) or the chest (bust)
-        span = (fig_h - hips.z + 0.15) if args.framing == "half" else 0.75
+        span = max(fig_h - hips.z + 0.15, 0.9) if args.framing == "half" else 0.75   # min: bent-over figures
         head = bone_world(arm, "mixamorig:Head")
         setup_render(args, Vector((head.x, head.y, fig_h - span * 0.5)), span)
+    print(f"framing: {args.framing} fig_h={fig_h:.2f} hips_z={hips.z:.2f} cam={tuple(round(v, 2) for v in sc.camera.location)}")
+    # QA: the cloak must stay on his shoulders. Track the shoulder rings in the chest bone's frame; if their median
+    # point moves > ~10 cm off where it was built, the cloak slid off or was pushed into the body (Dec 4 pilot).
+    cloak_obj = bpy.data.objects.get("Cloak")
+    qa_rest, slip_max = None, 0.0
+    if cloak_obj is not None:
+        dg = bpy.context.evaluated_depsgraph_get()
+        chest = arm.matrix_world @ arm.pose.bones["mixamorig:Spine2"].matrix
+        ev = cloak_obj.evaluated_get(dg)
+        a, b = cloak_obj["qa_verts"]
+        qa_rest = [chest.inverted() @ (ev.matrix_world @ ev.data.vertices[i].co) for i in range(a, b)]
+
+    def cloak_slip() -> float:
+        dg = bpy.context.evaluated_depsgraph_get()
+        chest = arm.matrix_world @ arm.pose.bones["mixamorig:Spine2"].matrix
+        ev = cloak_obj.evaluated_get(dg)
+        a = cloak_obj["qa_verts"][0]
+        return float(np.median([((ev.matrix_world @ ev.data.vertices[a + j].co) - chest @ r).length
+                                for j, r in enumerate(qa_rest)]))
     # Step every source frame in order (the cloth sim needs it); render the 16 fps subset.
     want = {int(round(clip_start + k * SRC_FPS / OUT_FPS)): k for k in range(args.frames)}
     track = os.environ.get("INK_TRACK")
@@ -997,12 +1069,15 @@ def main() -> None:
                 for m in list(st.geometry_modifiers) + list(st.thickness_modifiers):
                     if m.name.startswith("Boil"):
                         m.seed = args.seed * 1000 + held
+            if qa_rest is not None:
+                slip_max = max(slip_max, cloak_slip())
             sc.render.filepath = os.path.join(args.out, "frames", f"{want[f]:05d}.png")
             bpy.ops.render.render(write_still=True)
     with open(os.path.join(args.out, "params.json"), "w") as fh:
         json.dump({**vars(args), "src_frames": [f0, f1], "looping": looping, "duration_s": round(dur, 3),
-                   "stretch": round(stretch, 3)}, fh,
+                   "stretch": round(stretch, 3), "qa": {"cloak_slip_max_m": round(slip_max, 3)}}, fh,
                   indent=2)
+    print(f"qa: cloak slip max {slip_max:.3f} m")
     print("DONE", args.out)
 
 
