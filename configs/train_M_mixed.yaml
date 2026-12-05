@@ -1,0 +1,21 @@
+# M: ONE low-noise adapter trained on the artist's drawings AND the Blender ink clips (Workstream D1).
+# The drawings' warp clips use camera moves only (pan / rotate / zoom of the whole sheet), where marks staying put is
+# physically right; sway / breathe / combo bend the figure while the ink stays glued to it, the "printed on fabric"
+# behaviour this run is meant to unlearn. The Blender clips are the only source of a moving body, with marks that
+# re-form. Drawings keep the trigger ("baazink style, ..."), Blender captions don't.
+#   sbatch slurm/train.sbatch configs/train_M_mixed.yaml
+extends: train_base.yaml
+run_id: wan22_M_mixed_r32
+
+data:
+  clips_per_drawing: 4     # 55 drawings x 4 = 220 camera-move clips
+  motions: {pan: 1, rotate: 1, zoom: 1, sway: 0, breathe: 0, boil: 0, combo: 0}
+  extra_datasets:
+    - video_directory: ${ANIMATE_ROOT}/data/blender/ink_v1/train   # 124 clips x 2 repeats = 248: ~50/50 with the drawings
+      num_repeats: 2
+
+train:
+  network_dim: 32
+  network_alpha: 16
+  max_train_steps: 2500    # ~5 passes over ~470 samples; ~8.5 h at ~12 s/step
+  save_every_n_steps: 250

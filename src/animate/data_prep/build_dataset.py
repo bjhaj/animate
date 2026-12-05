@@ -73,11 +73,13 @@ def build(cfg: dict, force: bool = False) -> Path:
     rng = np.random.default_rng(d.get("seed", 0))
     boil = float(d.get("boil_all", 0.0))
     boil_rng = np.random.default_rng(int(d.get("seed", 0)) + 1_000_003)  # separate stream: same motions as no-boil
+    # drawings: false = no warp clips from the artist's drawings (e.g. an adapter trained only on extra_datasets).
+    use_drawings = bool(d.get("drawings", True))
     rows = [r for r in read_jsonl(d["manifest"])
-            if r.get("split") in d.get("splits", ["train"]) and not r.get("exclude")]
+            if r.get("split") in d.get("splits", ["train"]) and not r.get("exclude")] if use_drawings else []
     if d.get("limit"):
         rows = rows[: int(d["limit"])]
-    if not rows:
+    if use_drawings and not rows:
         raise SystemExit("no drawings selected; did you run prep (manifest + split)?")
     template = d.get("caption_template", "{trigger}, black ink drawing, {caption}, {motion}")
     vids, stills = out / "videos", out / "stills"
@@ -114,16 +116,24 @@ def build(cfg: dict, force: bool = False) -> Path:
         "target_frames": [frames],
         "frame_extraction": "head",
         "num_repeats": int(d.get("video_repeats", 1)),
-    }]
-    if d.get("include_stills", False):
+    }] if use_drawings else []
+    if use_drawings and d.get("include_stills", False):
         datasets.append({"image_directory": str(stills), "cache_directory": str(cache / "stills"),
                          "num_repeats": int(d.get("stills_repeats", 1))})
     # Optional third-party line-art clips (MixamoLine240, etc.), already prepared as video dirs
     # with .txt captions and NO trigger token. Passed through verbatim to the TOML.
     for i, extra in enumerate(d.get("extra_datasets") or []):
         extra = dict(extra)
+        if not Path(extra["video_directory"]).is_dir():
+            raise SystemExit(f"extra dataset not found: {extra['video_directory']}")
         extra.setdefault("cache_directory", str(cache / f"extra{i}"))
+        extra.setdefault("target_frames", [frames])
+        extra.setdefault("frame_extraction", "head")
         datasets.append(extra)
+        log.info("extra dataset %s: %d clips x %s repeats", extra["video_directory"],
+                 len(list(Path(extra["video_directory"]).glob("*.mp4"))), extra.get("num_repeats", 1))
+    if not datasets:
+        raise SystemExit("no training data: drawings are off and there are no extra_datasets")
     toml_path.parent.mkdir(parents=True, exist_ok=True)
     toml_path.write_text(dataset_toml(general, datasets))
     log.info("%d clips from %d drawings -> %s", len(records), len(rows), toml_path)

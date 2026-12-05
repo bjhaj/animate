@@ -1,0 +1,18 @@
+# L: low-noise adapter trained ONLY on the Blender ink clips (geometry-driven marks: shadows, folds and hatching
+# re-form as the body moves). Composed with the style LoRA S at inference (docs/geometry_aware_ink_animation_sprint.md
+# §0.1, Workstream C). Same expert, timesteps and shift as S (train_base.yaml); smaller rank, shorter run.
+#   sbatch slurm/train.sbatch configs/train_L_ink.yaml
+extends: train_base.yaml
+run_id: wan22_L_ink_r16
+
+data:
+  drawings: false          # no warp clips from the drawings: Blender clips only
+  extra_datasets:
+    - video_directory: ${ANIMATE_ROOT}/data/blender/ink_v1/train   # 124 clips, 33 frames, captions without trigger
+      num_repeats: 1
+
+train:
+  network_dim: 16
+  network_alpha: 8
+  max_train_steps: 1500    # ~12 passes over 124 clips; ~5 h at ~12 s/step (S's measured speed)
+  save_every_n_steps: 250

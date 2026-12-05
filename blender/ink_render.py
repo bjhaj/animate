@@ -906,6 +906,8 @@ def main() -> None:
     else:
         lo = max(min(0.0, dur - clip_dur), -(args.preroll - 20) / SRC_FPS)
         hi = max(0.0, dur - clip_dur)
+    if coded:   # the idle is only a base pose: start near its beginning. The cloth is simulated from the motion's
+        hi = min(hi, lo + 1.5)   # first frame, so a late start costs ~15 s/frame of cloth sim on Sol's CPUs (Dec 4 pilot)
     base_f = f0 + args.preroll                         # where the motion's first frame sits (one-shots are shifted)
     if args.start_frac is not None:
         if args.start_mode == "active" and hi - lo > 1.0 / SRC_FPS:

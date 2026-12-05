@@ -3,6 +3,7 @@ import sys
 import numpy as np
 import pytest
 
+from animate.common.jsonl import read_jsonl
 from animate.common.video import probe, read_video
 from animate.data_prep.build_dataset import dataset_toml, make_caption
 from animate.data_prep.normalize import fit_canvas
@@ -112,3 +113,38 @@ def test_build_dataset(root, tmp_path):
     assert cap.startswith(cfg["trigger"])
     frames = read_video(vids[0])
     assert frames[0].mean() > 200  # still mostly white paper after encoding
+
+
+def test_build_blender_only_and_mixed(root, tmp_path):
+    """L (drawings off, Blender clips only) and M (camera-move warp clips + Blender clips x2) dataset TOMLs."""
+    from conftest import synthetic_drawing
+
+    from animate.common.config import load_config
+    from animate.common.images import write_gray
+    from animate.common.jsonl import write_jsonl
+    from animate.data_prep.build_dataset import build
+
+    ink = tmp_path / "blender" / "train"
+    ink.mkdir(parents=True)
+    for i in range(3):
+        (ink / f"c{i}.mp4").write_bytes(b"x")
+        (ink / f"c{i}.txt").write_text("black ink drawing, a bald old man in a long cloak walks forward")
+    rows = [{"id": f"d{i}", "caption": "a figure", "split": "train",
+             "normalized": {"480p": {"gray": str(write_gray(tmp_path / f"n{i}.png",
+                                                            fit_canvas(synthetic_drawing(seed=i), (832, 480), "landscape")))}}}
+            for i in range(2)]
+    man = write_jsonl(tmp_path / "manifest.jsonl", rows)
+    extra = [{"video_directory": str(ink), "num_repeats": 2}]
+
+    cfg = load_config("configs/train_L_ink.yaml", {"data": {"manifest": str(man), "extra_datasets": extra}})
+    ds = tomllib.loads(build(cfg).read_text())["datasets"]
+    assert len(ds) == 1 and ds[0]["video_directory"] == str(ink)
+    assert ds[0]["target_frames"] == [33] and ds[0]["frame_extraction"] == "head" and ds[0]["num_repeats"] == 2
+
+    cfg = load_config("configs/train_M_mixed.yaml", {"data": {"manifest": str(man), "extra_datasets": extra,
+                                                              "frames": 9, "clips_per_drawing": 3}})
+    toml_path = build(cfg)
+    ds = tomllib.loads(toml_path.read_text())["datasets"]
+    assert len(ds) == 2 and ds[1]["video_directory"] == str(ink) and ds[1]["target_frames"] == [9]
+    motions = [r["motion"] for r in read_jsonl(toml_path.parent / "clips.jsonl")]
+    assert len(motions) == 6 and set(motions) <= {"pan", "rotate", "zoom"}   # camera moves only
