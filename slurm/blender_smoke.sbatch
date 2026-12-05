@@ -2,13 +2,13 @@
 #SBATCH -J blender-smoke
 #SBATCH -p htc
 #SBATCH -q public
-#SBATCH -c 4
-#SBATCH --mem=8G
-#SBATCH -t 0-00:45
+#SBATCH -c 8
+#SBATCH --mem=16G
+#SBATCH -t 0-01:30
 #SBATCH -o slurm/logs/%x-%j.out
 # Which way of starting Blender can render EEVEE on this node? Tries each launcher on a tiny probe render,
-# saves the first that works to $ANIMATE_TOOLS/blender_launch.sh (the render scripts read it), then renders a
-# 9-frame ink clip with it and reports the time per frame.
+# saves the first that works to $ANIMATE_TOOLS/blender_launch.sh (the render scripts read it), then renders one
+# full 33-frame dataset-style clip with it (= the time per clip of the full run; same -c as the array).
 #   sbatch slurm/blender_smoke.sbatch                              # CPU node: software OpenGL
 #   BLENDER_MODULES="xvfb" sbatch slurm/blender_smoke.sbatch       # load modules first (names from module avail)
 #   sbatch -p public -G a100:1 slurm/blender_smoke.sbatch          # GPU node: NVIDIA EGL
@@ -63,18 +63,22 @@ done
 
 if [[ -n "$winner" ]]; then
   BLENDER_CMD=(); source "$ANIMATE_TOOLS/blender_launch.sh"
-  fbx="$(ls "$ANIMATE_ROOT"/data/mixamo/*.fbx 2>/dev/null | head -1)"
+  # Prefer the dataset's character + coded base (folder per character); fall back to any FBX.
+  fbx="$(ls "$ANIMATE_ROOT"/data/mixamo/*/"Old Man Idle.fbx" "$ANIMATE_ROOT"/data/mixamo/*/*.fbx \
+           "$ANIMATE_ROOT"/data/mixamo/*.fbx 2>/dev/null | head -1)"
   if [[ -z "$fbx" ]]; then
-    echo "no FBX in $ANIMATE_ROOT/data/mixamo; skipping the ink clip test"
+    echo "no FBX under $ANIMATE_ROOT/data/mixamo; skipping the ink clip test"
   else
-    echo; echo "=== ink clip: 9 frames of $(basename "$fbx") with $winner"
+    echo; echo "=== ink clip: 33 frames of $fbx (coded head turn, hood with face) with $winner"
     t0=$(date +%s)
     "${BLENDER_CMD[@]}" -t "${SLURM_CPUS_PER_TASK:-4}" --factory-startup --python-exit-code 1 \
-      -P "$REPO/blender/ink_render.py" -- --fbx "$fbx" --out "$OUT/ink" --frames 9 2>&1 | grep -E "motion:|WARN|Error|DONE|Saved" | tail -14
+      -P "$REPO/blender/ink_render.py" -- --fbx "$fbx" --out "$OUT/ink" --frames 33 --framing half --head face \
+      --cloak-open 50 --coded head_turn --coded-side L --coded-amp 60 2>&1 \
+      | grep -E "motion:|coded:|removed|WARN|Error|DONE" | tail -14
     secs=$(( $(date +%s) - t0 ))
     nf=$(ls "$OUT/ink/frames" 2>/dev/null | wc -l)
     activate animate >/dev/null && python -m animate.data_prep.blender_set preview "$OUT/ink" "$OUT/ink.mp4" >/dev/null 2>&1
-    ink="ink clip: $nf/9 frames in $secs s (incl. ~45 frames of cloth preroll); preview $OUT/ink.mp4"
+    ink="ink clip: $nf/33 frames in $secs s = time per clip at -c ${SLURM_CPUS_PER_TASK:-?}; preview $OUT/ink.mp4"
   fi
 fi
 

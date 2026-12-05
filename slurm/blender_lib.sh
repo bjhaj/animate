@@ -19,6 +19,8 @@ if [[ ! -x "$BLENDER_DIR/blender" ]]; then
   echo "error: no Blender at $BLENDER_DIR (run: bash slurm/blender_setup.sh on the login node)" >&2
   return 1 2>/dev/null || exit 1
 fi
+# Software OpenGL (Mesa llvmpipe) may count every core on the node, not the job's: cap its threads.
+export LP_NUM_THREADS="${LP_NUM_THREADS:-${SLURM_CPUS_PER_TASK:-4}}"
 if [[ -z "${BLENDER_CMD+x}" ]]; then
   BLENDER_CMD=("$BLENDER_DIR/blender" -b)
 fi

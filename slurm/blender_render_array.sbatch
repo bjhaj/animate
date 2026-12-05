@@ -2,8 +2,8 @@
 #SBATCH -J blender-render
 #SBATCH -p htc
 #SBATCH -q public
-#SBATCH -c 4
-#SBATCH --mem=8G
+#SBATCH -c 8
+#SBATCH --mem=16G
 #SBATCH -t 0-02:00
 #SBATCH -o slurm/logs/%x-%A_%a.out
 # One clip per array task on CPU nodes. Needs a passing blender_smoke.sbatch on a CPU node first.
