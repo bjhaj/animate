@@ -2,9 +2,10 @@
 # blender/ink_render.py. Sample the job list, render it as a Slurm array, then collect:
 #   python -m animate.data_prep.blender_set sample --config configs/blender_set.yaml
 #   sbatch --array=<printed by sample> slurm/blender_render_array.sbatch $ANIMATE_ROOT/data/blender/<name>
+#   (pilot = the first 2 clips of every motion, for review; the full run skips clips that are already done)
 #   python -m animate.data_prep.blender_set collect --set $ANIMATE_ROOT/data/blender/<name>
 # Re-sampling with a new `name` never touches an existing set. Add motions below as they're downloaded.
-name: pilot_v1
+name: ink_v1
 out_root: ${ANIMATE_ROOT}/data/blender
 # One folder per character, files keep their Mixamo names. Character: Mixamo Ch01, a bald man with a modeled face
 # (Dec 4; replaces the faceless X Bot). Copy ~/applied_project/mixamo/character_1_bald_male to this path on Sol.
@@ -52,7 +53,7 @@ motions:
   - {file: Zombie Walk.fbx, action: lurches forward with his arms held out, clips: 4}
   - {file: Injured Walk.fbx, action: limps forward, clips: 4}
   - {file: Iv Pole Walking.fbx, action: walks forward leaning on a tall staff, clips: 4,
-     set: {stick: auto, cloak_open: 80}}   # Mixamo's IV-pole grip + our staff in that hand
+     set: {stick: auto, cloak_open: 40}}   # Mixamo's IV-pole grip + our staff in that hand
   # weight (11)
   - {coded: weight_shift, clips: 6}
   - {file: Injured Idle.fbx, action: stands hunched, favoring one leg, clips: 5}
@@ -86,8 +87,8 @@ params:
   hatch_step: {choices: [30, 45]}  # 22.5 made maze-like patches at close framing
   edge_noise: [0.12, 0.24]
   line: [1.6, 2.4]
-  cloak_len: [0.95, 1.3]
-  cloak_open: {choices: [0, 50, 80], p: [0.3, 0.35, 0.35]}   # front opening (deg): arms come out
+  cloak_len: [1.1, 1.4]     # hem near the ankles: hides the character's modern jeans
+  cloak_open: {choices: [0, 40, 60], p: [0.3, 0.4, 0.3]}   # front opening (deg): arms come out; wider showed his T-shirt
   fill: [0.8, 0.9]
   framing: {choices: [full, half, bust], p: [0.45, 0.35, 0.2]}   # faces only read in closer shots
   head: {choices: [bare, face], p: [0.5, 0.5]}   # bare head, or hood with the face showing

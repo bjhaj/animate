@@ -64,8 +64,11 @@ done
 if [[ -n "$winner" ]]; then
   BLENDER_CMD=(); source "$ANIMATE_TOOLS/blender_launch.sh"
   # Prefer the dataset's character + coded base (folder per character); fall back to any FBX.
-  fbx="$(ls "$ANIMATE_ROOT"/data/mixamo/*/"Old Man Idle.fbx" "$ANIMATE_ROOT"/data/mixamo/*/*.fbx \
-           "$ANIMATE_ROOT"/data/mixamo/*.fbx 2>/dev/null | head -1)"
+  fbx=""
+  for c in "$ANIMATE_ROOT"/data/mixamo/*/"Old Man Idle.fbx" "$ANIMATE_ROOT"/data/mixamo/*/*.fbx \
+           "$ANIMATE_ROOT"/data/mixamo/*.fbx; do
+    [[ -f "$c" ]] && { fbx="$c"; break; }               # first match in THIS order (ls would sort them)
+  done
   if [[ -z "$fbx" ]]; then
     echo "no FBX under $ANIMATE_ROOT/data/mixamo; skipping the ink clip test"
   else

@@ -8,7 +8,10 @@ sdir="${1:?set dir}"; idx="${2:?index}"
 source slurm/common.sh
 source slurm/blender_lib.sh
 activate animate >/dev/null
-mapfile -t ARGS < <(python -m animate.data_prep.blender_set argv --set "$sdir" --index "$idx" --skip-done)
+# Capture first (set -e catches a failure here; inside < <(...) it would look like "already done").
+argv_out="$(python -m animate.data_prep.blender_set argv --set "$sdir" --index "$idx" --skip-done)"
+ARGS=()
+[[ -n "$argv_out" ]] && mapfile -t ARGS <<< "$argv_out"
 if [[ ${#ARGS[@]} -eq 0 ]]; then
   echo "clip $idx already done"
   exit 0
