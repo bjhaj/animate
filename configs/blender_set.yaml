@@ -1,0 +1,97 @@
+# Blender ink dataset (dynamics data for the L / M adapters): Mixamo motion + simulated cloak/hood, rendered by
+# blender/ink_render.py. Sample the job list, render it as a Slurm array, then collect:
+#   python -m animate.data_prep.blender_set sample --config configs/blender_set.yaml
+#   sbatch --array=<printed by sample> slurm/blender_render_array.sbatch $ANIMATE_ROOT/data/blender/<name>
+#   python -m animate.data_prep.blender_set collect --set $ANIMATE_ROOT/data/blender/<name>
+# Re-sampling with a new `name` never touches an existing set. Add motions below as they're downloaded.
+name: pilot_v1
+out_root: ${ANIMATE_ROOT}/data/blender
+# One folder per character, files keep their Mixamo names. Character: Mixamo Ch01, a bald man with a modeled face
+# (Dec 4; replaces the faceless X Bot). Copy ~/applied_project/mixamo/character_1_bald_male to this path on Sol.
+mixamo_dir: ${ANIMATE_ROOT}/data/mixamo/character_1_bald_male
+seed: 0
+frames: 33          # 4n+1 at 16 fps, same as the style clips (see docs: training at 81 isn't needed)
+fps: 16
+res: 480x832        # portrait, like most drawings
+pilot_per_motion: 2 # `sample` prints an --array with this many clips per motion, for review before the full run
+
+# Caption: "{prefix}, {subject} {action}, {framing}, {view}[, {suffix}]". No trigger token: these clips must not
+# be confused with the artist's drawings (they go in via data.extra_datasets).
+caption:
+  prefix: black ink drawing
+  subject: {bare: a bald old man in a long cloak, face: a hooded old man in a long cloak}   # by params.head
+  suffix: the hatched shading shifts with the folds of the cloak
+  framing: {full: full figure, half: waist-up, bust: head and shoulders}
+
+# Motions, grouped by what they do to the shading (Dec 4 review). Mixamo: {file, action, clips}; action completes
+# "a hooded old man in a long cloak ...". Coded joint motions: {coded, clips}, layered on coded_base, ranges below.
+# loop: auto (detects cycles) / 1 / 0. holdout: true = validation only (split by motion, never by clip).
+# framing: full = always full figure (big vertical motions would leave a waist-up / head-and-shoulders frame).
+# set: {param: value} = fixed render params for this motion (overrides the random draw).
+motions:
+  # arms / elbows (30): compression folds, shadows under the arm, newly exposed surfaces
+  - {coded: elbow, clips: 12}
+  - {coded: arm_raise, clips: 12}
+  - {file: Reaching Out.fbx, action: reaches out with one arm, clips: 6}
+  # bending / lifting (24): torso curvature, black masses redistributing
+  - {coded: bend, clips: 8, framing: full}
+  - {file: Picking Up.fbx, action: bends down and picks something up, clips: 8, framing: full}
+  - {file: Lifting Object.fbx, action: lifts a heavy object, clips: 8, framing: full}
+  # turning (19): view-dependent contours, occlusion, revealed surfaces
+  - {coded: head_turn, clips: 6}
+  - {coded: body_turn, clips: 6}
+  - {file: Walking Turn 180.fbx, action: walks and turns around, clips: 3}
+  - {file: Injured Walk Left Turn.fbx, action: limps forward and turns to his left, clips: 4}
+  # kneel / sit / stand (18): cloak pooling on the floor, drape changing
+  - {file: Kneeling Down.fbx, action: kneels down, clips: 6, framing: full}
+  - {file: Stand To Sit.fbx, action: sits down, clips: 6, framing: full}
+  - {file: Sit To Stand.fbx, action: stands up from sitting, clips: 6, framing: full}
+  # walking (22)
+  - {file: Old Man Walk.fbx, action: walks slowly with a stooped gait, clips: 6}
+  - {file: Walking.fbx, action: walks forward, clips: 4}
+  - {file: Zombie Walk.fbx, action: lurches forward with his arms held out, clips: 4}
+  - {file: Injured Walk.fbx, action: limps forward, clips: 4}
+  - {file: Iv Pole Walking.fbx, action: walks forward leaning on a tall staff, clips: 4,
+     set: {stick: auto, cloak_open: 80}}   # Mixamo's IV-pole grip + our staff in that hand
+  # weight (11)
+  - {coded: weight_shift, clips: 6}
+  - {file: Injured Idle.fbx, action: stands hunched, favoring one leg, clips: 5}
+  # held out (validation)
+  - {file: Walking (1).fbx, action: walks at a steady pace, clips: 4, holdout: true}
+  - {file: Pointing Forward.fbx, action: points forward, clips: 4, holdout: true}
+
+# Coded joint motions (blender/ink_render.py --coded). amp in deg: [lo, hi], or per mode. sides: his L / R / B(oth).
+coded_base: Old Man Idle.fbx   # hands clasped in front, elbows bent ~110 deg
+coded:
+  elbow: {modes: {flex: [15, 30], extend: [40, 90]}, sides: {choices: [L, R, B], p: [0.4, 0.4, 0.2]}}
+  arm_raise: {modes: {forward: [50, 100], side: [40, 80]}, sides: {choices: [L, R, B], p: [0.4, 0.4, 0.2]}}
+  bend: {amp: [30, 70]}
+  head_turn: {amp: [35, 75], sides: {choices: [L, R]}}
+  body_turn: {amp: [45, 120], sides: {choices: [L, R]}}
+  weight_shift: {amp: [6, 12], sides: {choices: [L, R]}}
+coded_timing: {delay: [0.0, 0.4], rise: [0.6, 1.2], hold: [0.1, 0.4], p_return: 0.5}
+
+# Per-clip randomization. [lo, hi] = uniform; {choices: [...], p: [...]} = categorical; a scalar = fixed.
+# Centred on the look picked Dec 4 (line 2, hatch 0.5x, clean: rough 0, boil 0).
+params:
+  cam_az_abs: [25, 60]      # degrees off the walk axis; the side (sign) is random -> both facings
+  cam_el: [0, 12]
+  light_rel_abs: [30, 80]   # key light vs camera, sign random
+  light_el: [25, 60]
+  threshold: [0.17, 0.24]
+  hatch_band: [0.55, 0.75]
+  hatch_spacing: [14, 22]
+  hatch_follow: [0.4, 0.7]
+  hatch_scale: [0.4, 0.6]
+  hatch_step: {choices: [30, 45]}  # 22.5 made maze-like patches at close framing
+  edge_noise: [0.12, 0.24]
+  line: [1.6, 2.4]
+  cloak_len: [0.95, 1.3]
+  cloak_open: {choices: [0, 50, 80], p: [0.3, 0.35, 0.35]}   # front opening (deg): arms come out
+  fill: [0.8, 0.9]
+  framing: {choices: [full, half, bust], p: [0.45, 0.35, 0.2]}   # faces only read in closer shots
+  head: {choices: [bare, face], p: [0.5, 0.5]}   # bare head, or hood with the face showing
+  start_frac: [0, 1]
+  rough: 0
+  boil: 0
+  ridges: 0                 # Freestyle ridges & valleys (A/B on the Mac first)
