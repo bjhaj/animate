@@ -21,7 +21,12 @@ defaults:
   scheduler: simple
   # The same full prompt goes to base and LoRA variants, so comparisons are fair.
   prompt_template: "{trigger}, black ink drawing on white paper, {prompt}"
+  # Default negative (Dec 5): failure modes only, NO style words. At cfg > 1 the model is pushed away from the
+  # negative, and the LoRA was trained without one; words like painting/artwork/style/lineart/pencil/simplified
+  # (incl. Wan's Chinese default: 风格 作品 画作 画面 = style, artwork, painting, picture) pushed renders away from the
+  # artist's look and back to the base model's fine crosshatching. Washes are part of the style: no "gradient".
+  # Keep in sync with the "Negative Prompt" node in comfy/workflows/wan22_i2v*.api.json.
   negative: >-
-    color, colorful, saturated, painting, watercolor, photo, photorealistic, 3d render, cgi,
-    gradient shading, blurry, smudged, low quality, jpeg artifacts, deformed, extra limbs,
-    watermark, text, signature, frame border, static image, still frame
+    color, colorful, photo, photorealistic, 3d render, cgi, smooth 3d shading, blurry, low quality,
+    jpeg artifacts, watermark, text, signature, frame border, background scenery, morphing, melting,
+    flickering, deformed face, deformed hands, extra fingers, extra limbs, static image, frozen frame

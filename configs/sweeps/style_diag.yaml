@@ -1,0 +1,28 @@
+# Dec 5 diagnosis: why does the style LoRA look right in explore mode (Lightx2v, 4 steps, cfg 1) but lose the
+# look, shift the face and blur in final mode (20 steps, cfg 3.5)? One drawing + prompt + seed, every variant.
+#   sbatch slurm/sweep.sbatch --image <drawing> --prompt-file <prompt.txt> \
+#       --variants configs/sweeps/style_diag.yaml --name diag_<drawing>
+# How to read it (each row isolates one cause):
+#   base_final vs S3000_final         is it the LoRA at all, or does the base model drift in final mode too?
+#   S3000_explore vs S3000_final      sampling setup (steps / cfg / Lightx2v) vs what S learned
+#   debug_final vs S3000_final        training amount/data (100 steps on 6 drawings vs 3000 on 55)
+#   S3000_lowcfg1                     cfg 3.5 on the low-noise half amplifying the LoRA's learned warp
+#   S3000_40steps                     too few sampling steps for the undistilled model (blur)
+#   S3000_switch8                     LoRA gets 12 of 20 steps (handover at noise ~0.88, inside its 0-0.9 range)
+#   S3000_x0.6, S1000_final, S500_final   too strong / overtrained
+# Clip time (81 frames, A100): explore ~1-2 min, final ~6-8 min, 40 steps ~13-15 min -> ~1.5 h per seed.
+reference: base_final        # motion ratio = figure motion / this variant's (same seed)
+
+variants:
+  - {name: base_final, mode: final}
+  - {name: base_explore, mode: explore}
+  - {name: debug_explore, mode: explore, lora: wan22_debug/wan22_debug.safetensors}
+  - {name: debug_final, mode: final, lora: wan22_debug/wan22_debug.safetensors}
+  - {name: S3000_explore, mode: explore, lora: wan22_lo_r32/wan22_lo_r32.safetensors}
+  - {name: S3000_final, mode: final, lora: wan22_lo_r32/wan22_lo_r32.safetensors}
+  - {name: S3000_lowcfg1, mode: final, lora: wan22_lo_r32/wan22_lo_r32.safetensors, cfg_high: 3.5, cfg_low: 1.0}
+  - {name: S3000_40steps, mode: final, lora: wan22_lo_r32/wan22_lo_r32.safetensors, steps: 40}
+  - {name: S3000_switch8, mode: final, lora: wan22_lo_r32/wan22_lo_r32.safetensors, switch_frac: 0.4}
+  - {name: S3000_x0.6, mode: final, lora: wan22_lo_r32/wan22_lo_r32.safetensors, strength: 0.6}
+  - {name: S1000_final, mode: final, lora: wan22_lo_r32/wan22_lo_r32-step00001000.safetensors}
+  - {name: S500_final, mode: final, lora: wan22_lo_r32/wan22_lo_r32-step00000500.safetensors}

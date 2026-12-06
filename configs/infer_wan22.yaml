@@ -24,8 +24,10 @@ defaults:
   length: 81
   fps: 16
 
-# Render modes (plan D4): explore = fast Lightx2v 4-step (CFG 1, so the negative prompt has little
-# effect); final = full steps, no Lightx2v, LoRA runs exactly as trained.
+# Render modes (plan D4): explore = fast Lightx2v 4-step (CFG 1: the negative prompt is not used; like training,
+# which had no negative and no guidance); final = full steps, no Lightx2v, CFG 3.5 (pushes away from the negative,
+# so it must not contain style words; see infer.yaml). Dec 5: the style looked better in explore than in final
+# with the old long negative; ComfyUI tests (cfg / negative / cfg 3.5 high + 1.0 low) decide the final mode.
 modes:
   explore: {lightx2v: true, steps: 4, cfg: 1.0, switch_frac: 0.5}
   final: {lightx2v: false, steps: 20, cfg: 3.5, switch_frac: 0.5}

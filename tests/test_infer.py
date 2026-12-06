@@ -198,3 +198,59 @@ def test_ab_test_through_mock(root, tmp_path):
     # The mock only slides a circle 1 px/frame: all camera drift, no figure motion (so no ratio).
     assert 7 <= clips[0]["camera_dx_px"] <= 9 and clips[0]["figure_motion"] < 0.005
     assert clips[1]["motion_ratio"] is None
+
+
+def test_cfg_high_low_override():
+    t = load_template(WF22)
+    p = build_prompt(t, {"cfg": 3.5, "cfg_high": 3.5, "cfg_low": 1.0, "steps": 20, "switch_frac": 0.4})
+    hi, lo = node_by_title(p, "Sampler High")[1]["inputs"], node_by_title(p, "Sampler Low")[1]["inputs"]
+    assert hi["cfg"] == 3.5 and lo["cfg"] == 1.0
+    assert hi["end_at_step"] == lo["start_at_step"] == 8
+    p = build_prompt(t, {"cfg": 3.5})                     # no per-expert keys: both follow cfg
+    assert node_by_title(p, "Sampler Low")[1]["inputs"]["cfg"] == 3.5
+
+
+def test_sweep_variants_file_and_jobs():
+    from animate.infer import sweep
+    vs, ref = sweep.load_variants("configs/sweeps/style_diag.yaml")
+    assert ref == "base_final" and len(vs) == 12
+    cfg = load_config("configs/infer_wan22.yaml")
+    js = sweep.make_jobs(__import__("pathlib").Path("x.png"), "baazink style, a man turns", vs, [1, 2],
+                         cfg["modes"], (480, 832), 81, None)
+    assert len(js) == 24 and len({j["id"] for j in js}) == 24
+    by = {j["id"]: j for j in js}
+    assert by["base_final_seed1"]["lora_name"] is None and by["base_final_seed1"]["steps"] == 20
+    assert by["S3000_explore_seed1"]["lightx2v"] is True and by["S3000_explore_seed1"]["steps"] == 4
+    assert by["S3000_lowcfg1_seed1"]["cfg_low"] == 1.0 and by["S3000_40steps_seed2"]["steps"] == 40
+    assert by["S3000_x0.6_seed1"]["lora_strength"] == 0.6
+    assert {j["prompt"] for j in js} == {"baazink style, a man turns"}   # same prompt for every variant
+    assert sweep.settings_label(by["S3000_lowcfg1_seed1"]) == "final 20st cfg 3.5/1 sw10 | lo_r32 x1"
+    assert sweep.settings_label(by["S1000_final_seed1"]).endswith("lo_r32-1000 x1")
+    assert sweep.settings_label(by["S3000_switch8_seed1"]).startswith("final 20st cfg 3.5/3.5 sw8")
+    with pytest.raises(ValueError):
+        sweep.load_variants("configs/sweeps/style_diag.yaml", only="nope")
+
+
+def test_sweep_through_mock(root, tmp_path):
+    from conftest import synthetic_drawing
+
+    from animate.infer import sweep
+    img = tmp_path / "d.png"
+    write_gray(img, synthetic_drawing(700, 500))
+    vfile = tmp_path / "v.yaml"
+    vfile.write_text("reference: base\nvariants:\n  - {name: base, mode: final}\n"
+                     "  - {name: lo, mode: final, lora: r/x.safetensors, cfg_high: 3.5, cfg_low: 1.0}\n"
+                     "  - {name: ex, mode: explore, lora: r/x.safetensors}\n")
+    with MockComfy() as mc:
+        ns = sweep.argparse.Namespace(
+            image=str(img), prompt="a man walks", prompt_file=None, variants=str(vfile), only=None, seeds="3",
+            size="auto", length=9, negative_file=None, no_clean=False, name="s1",
+            config="configs/infer_wan22.yaml", server=mc.url, dry_run=False)
+        res = sweep.run(ns)
+        sent = [{v["_meta"]["title"]: v for v in p.values()} for p in mc.prompts.values()]
+    assert len(sent) == 3
+    lows = sorted((n["Sampler Low"]["inputs"]["cfg"], "LoRA" in n) for n in sent)
+    assert lows == [(1.0, True), (1.0, True), (3.5, False)]   # explore cfg 1; lo cfg_low 1; base 3.5
+    out = root / "outputs" / "sweep" / "s1"
+    assert (out / "report.md").exists() and (out / "grid_seed3.mp4").exists()
+    assert [c["variant"] for c in res["groups"][0]["clips"]] == ["base", "lo", "ex"]

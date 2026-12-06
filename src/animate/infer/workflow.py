@@ -157,6 +157,11 @@ def build_prompt(template: dict, params: dict) -> dict:
                 continue
             node_by_title(wf, title)[1]["inputs"][key] = value
     if pmap is WAN22:
+        # Per-expert guidance (after `cfg`, which sets both): e.g. cfg_high 3.5 keeps prompt-following for the
+        # motion while cfg_low 1.0 lets the low-noise style LoRA render without being pushed (Dec 5 tests).
+        for key, title in (("cfg_high", "Sampler High"), ("cfg_low", "Sampler Low")):
+            if params.get(key) is not None:
+                node_by_title(wf, title)[1]["inputs"]["cfg"] = float(params[key])
         # High-noise expert does the first part of the schedule, low-noise finishes it.
         steps = int(node_by_title(wf, "Sampler High")[1]["inputs"]["steps"])
         frac = float(params.get("switch_frac") or 0.5)

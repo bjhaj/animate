@@ -75,7 +75,7 @@
       "title": "Negative Prompt"
     },
     "inputs": {
-      "text": "color, painting, photo, 3d render, blurry, low quality",
+      "text": "color, colorful, photo, photorealistic, 3d render, cgi, smooth 3d shading, blurry, low quality, jpeg artifacts, watermark, text, signature, frame border, background scenery, morphing, melting, flickering, deformed face, deformed hands, extra fingers, extra limbs, static image, frozen frame",
       "clip": [
         "5",
         0
