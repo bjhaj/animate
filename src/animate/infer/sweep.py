@@ -11,7 +11,8 @@ A variants file is YAML:
       - {name: debug_explore, mode: explore, lora: wan22_debug/wan22_debug.safetensors}
       - {name: S3000_lowcfg1, mode: final, lora: ..., cfg_high: 3.5, cfg_low: 1.0}
 Keys: name, mode (explore|final, from the config's `modes`), lora (path under models/loras; omit = no LoRA),
-strength (default 1), and any render override: cfg, cfg_high, cfg_low, steps, switch_frac, shift, length.
+strength (default 1), lora2 + strength2 (a second LoRA stacked after the first, e.g. S + L), and any render
+override: cfg, cfg_high, cfg_low, steps, switch_frac, shift, length.
 The prompt (with the trigger) is identical for every variant, LoRA or not, so the comparison is fair.
 
 Outputs in outputs/sweep/<name>/: one clip per (variant, seed), grid_seed<k>.mp4 (all variants, labelled),
@@ -51,7 +52,7 @@ def load_variants(path: str | Path, only: str | None = None) -> tuple[list[dict]
     if len(set(names)) != len(names):
         raise ValueError(f"duplicate variant names in {path}")
     for v in vs:
-        unknown = set(v) - {"name", "mode", "lora", "strength", "note", *OVERRIDES}
+        unknown = set(v) - {"name", "mode", "lora", "strength", "lora2", "strength2", "note", *OVERRIDES}
         if unknown:
             raise ValueError(f"variant {v['name']}: unknown keys {sorted(unknown)}")
     if only:
@@ -72,10 +73,12 @@ def make_jobs(image: Path, prompt: str, variants: list[dict], seeds: list[int], 
             if mode not in mode_cfg:
                 raise ValueError(f"variant {v['name']}: unknown mode {mode!r}; have {sorted(mode_cfg)}")
             strength = float(v.get("strength", 1.0)) if v.get("lora") else 0.0
+            strength2 = float(v.get("strength2", 1.0)) if v.get("lora2") else 0.0
             job = {"id": f"{v['name']}_seed{seed}", "variant": v["name"], "image": str(image), "prompt": prompt,
                    "prompt_template": "{prompt}", "seed": seed, "width": size[0], "height": size[1],
                    "length": length, "mode": mode, **mode_cfg[mode],
-                   "lora_name": v.get("lora") if strength > 0 else None, "lora_strength": strength}
+                   "lora_name": v.get("lora") if strength > 0 else None, "lora_strength": strength,
+                   "lora2_name": v.get("lora2") if strength2 > 0 else None, "lora2_strength": strength2}
             job.update({k: v[k] for k in OVERRIDES if k in v})
             if negative is not None:
                 job["negative"] = negative
@@ -88,11 +91,12 @@ def settings_label(job: dict) -> str:
     steps = int(job["steps"])
     sw = min(steps - 1, max(1, int(round(steps * float(job.get("switch_frac") or 0.5)))))
     ch, cl = job.get("cfg_high", job["cfg"]), job.get("cfg_low", job["cfg"])
-    lora = "no LoRA"
-    if job.get("lora_name"):
-        stem = Path(job["lora_name"]).stem.replace("wan22_", "").replace("-step0000", "-").replace("-step000", "-")
-        lora = f"{stem} x{job['lora_strength']:g}"
-    return f"{job['mode']} {steps}st cfg {ch:g}/{cl:g} sw{sw} | {lora}"
+    def short(name: str, s: float) -> str:
+        stem = Path(name).stem.replace("wan22_", "").replace("-step0000", "-").replace("-step000", "-")
+        return f"{stem} x{s:g}"
+    loras = [short(job[k], job[s]) for k, s in (("lora_name", "lora_strength"), ("lora2_name", "lora2_strength"))
+             if job.get(k)]
+    return f"{job['mode']} {steps}st cfg {ch:g}/{cl:g} sw{sw} | {' + '.join(loras) or 'no LoRA'}"
 
 
 class _LazyGrid:

@@ -39,7 +39,7 @@
     },
     "inputs": {
       "model": [
-        "19",
+        "20",
         0
       ],
       "shift": 5.0
@@ -291,6 +291,20 @@
       ],
       "lora_name": "CHANGE_ME.safetensors",
       "strength_model": 1.0
+    }
+  },
+  "20": {
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "LoRA 2"
+    },
+    "inputs": {
+      "model": [
+        "19",
+        0
+      ],
+      "lora_name": "wan22_debug/wan22_debug.safetensors",
+      "strength_model": 0.0
     }
   }
 }

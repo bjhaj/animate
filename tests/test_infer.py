@@ -213,6 +213,42 @@ def test_cfg_high_low_override():
     assert node_by_title(p, "Sampler Low")[1]["inputs"]["cfg"] == 3.5
 
 
+def test_two_loras_stack_on_low_noise_branch():
+    for wf_path in (WF22, "comfy/workflows/wan22_i2v_final.api.json"):
+        t = load_template(wf_path)
+        # Both: Lightx2v Low -> LoRA -> LoRA 2 -> Model Sampling Low; the high-noise branch untouched.
+        p = build_prompt(t, {"lora_name": "s/S.safetensors", "lora_strength": 0.5,
+                             "lora2_name": "l/L.safetensors", "lora2_strength": 1.0, "lightx2v": True})
+        l1, n1 = node_by_title(p, "LoRA")
+        l2, n2 = node_by_title(p, "LoRA 2")
+        assert n1["inputs"]["model"][0] == node_by_title(p, "Lightx2v Low")[0]
+        assert n2["inputs"]["model"][0] == l1 and n2["inputs"]["lora_name"] == "l/L.safetensors"
+        assert node_by_title(p, "Model Sampling Low")[1]["inputs"]["model"][0] == l2
+        assert node_by_title(p, "Model Sampling High")[1]["inputs"]["model"][0] == node_by_title(p, "Lightx2v High")[0]
+        # Only the second: LoRA removed, LoRA 2 fed straight from Lightx2v Low.
+        p = build_prompt(t, {"lora_name": None, "lora2_name": "l/L.safetensors", "lightx2v": True})
+        assert "LoRA" not in {n["_meta"]["title"] for n in p.values()}
+        assert node_by_title(p, "LoRA 2")[1]["inputs"]["model"][0] == node_by_title(p, "Lightx2v Low")[0]
+        # Neither: both removed, the chain is intact.
+        p = build_prompt(t, {"lora_name": None, "lora2_name": None, "lightx2v": True})
+        assert not {"LoRA", "LoRA 2"} & {n["_meta"]["title"] for n in p.values()}
+        assert node_by_title(p, "Model Sampling Low")[1]["inputs"]["model"][0] == node_by_title(p, "Lightx2v Low")[0]
+        validate(p)
+    with pytest.raises(ValueError):   # Wan 2.1 workflow has no second slot
+        build_prompt(load_template(WF), {"lora_name": "a.safetensors", "lora2_name": "b.safetensors"})
+
+
+def test_sweep_second_lora():
+    from animate.infer import sweep
+    cfg = load_config("configs/infer_wan22.yaml")
+    vs = [{"name": "SL", "mode": "explore", "lora": "wan22_lo_r32/wan22_lo_r32.safetensors", "strength": 0.5,
+           "lora2": "wan22_L_ink_r16/wan22_L_ink_r16-step00000500.safetensors", "strength2": 1.0},
+          {"name": "L", "mode": "explore", "lora2": "wan22_L_ink_r16/x.safetensors"}]
+    js = sweep.make_jobs(__import__("pathlib").Path("x.png"), "p", vs, [1], cfg["modes"], (480, 832), 81, None)
+    assert js[0]["lora2_strength"] == 1.0 and js[1]["lora_name"] is None and js[1]["lora2_name"]
+    assert sweep.settings_label(js[0]).endswith("| lo_r32 x0.5 + L_ink_r16-0500 x1")
+
+
 def test_sweep_variants_file_and_jobs():
     from animate.infer import sweep
     vs, ref = sweep.load_variants("configs/sweeps/style_diag.yaml")

@@ -57,14 +57,18 @@ WAN22: dict[str, list[Target]] = {
     "unet_low": [("Diffusion Model Low", "unet_name")],
     "lora_name": [("LoRA", "lora_name")],
     "lora_strength": [("LoRA", "strength_model")],
+    # Second LoRA, stacked after the first on the low-noise branch (e.g. style S + Blender L, Dec 5).
+    "lora2_name": [("LoRA 2", "lora_name")],
+    "lora2_strength": [("LoRA 2", "strength_model")],
     "lightx2v_high": [("Lightx2v High", "lora_name")],
     "lightx2v_low": [("Lightx2v Low", "lora_name")],
 }
 
 LORA_TITLE = "LoRA"
+LORA2_TITLE = "LoRA 2"
 LIGHTX2V_TITLES = ("Lightx2v High", "Lightx2v Low")
 OUTPUT_TITLE = "Save Frames"
-OPTIONAL_TITLES = {LORA_TITLE, *LIGHTX2V_TITLES}
+OPTIONAL_TITLES = {LORA_TITLE, LORA2_TITLE, *LIGHTX2V_TITLES}
 # Back-compat alias: the Wan 2.1 map.
 PARAMS = WAN21
 
@@ -144,6 +148,10 @@ def build_prompt(template: dict, params: dict) -> dict:
     has_lora_node = LORA_TITLE in _titles(wf)
     if params.get("lora_name") and not has_lora_node:
         raise ValueError("this workflow has no LoRA node; LoRA isn't supported for it yet")
+    if params.get("lora2_name") and LORA2_TITLE not in _titles(wf):
+        raise ValueError("this workflow has no 'LoRA 2' node; a second LoRA isn't supported for it")
+    if not params.get("lora2_name"):
+        wf = bypass_node(wf, LORA2_TITLE)
     if not params.get("lora_name"):
         wf = bypass_lora(wf)
     if "lightx2v" in params and not params["lightx2v"]:
