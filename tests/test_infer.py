@@ -229,6 +229,13 @@ def test_sweep_variants_file_and_jobs():
     assert sweep.settings_label(by["S3000_switch8_seed1"]).startswith("final 20st cfg 3.5/3.5 sw8")
     with pytest.raises(ValueError):
         sweep.load_variants("configs/sweeps/style_diag.yaml", only="nope")
+    # Array mode: shares cover every clip exactly once and are balanced by render cost.
+    parts = [sweep.split_jobs(js, f"{i}/4") for i in range(4)]
+    ids = [j["id"] for p in parts for j in p]
+    assert sorted(ids) == sorted(j["id"] for j in js)
+    loads = [sum(sweep.clip_cost(j) for j in p) for p in parts]
+    assert max(loads) - min(loads) <= max(sweep.clip_cost(j) for j in js)
+    assert parts == [sweep.split_jobs(js, f"{i}/4") for i in range(4)]   # deterministic across tasks
 
 
 def test_sweep_through_mock(root, tmp_path):
@@ -241,16 +248,19 @@ def test_sweep_through_mock(root, tmp_path):
     vfile.write_text("reference: base\nvariants:\n  - {name: base, mode: final}\n"
                      "  - {name: lo, mode: final, lora: r/x.safetensors, cfg_high: 3.5, cfg_low: 1.0}\n"
                      "  - {name: ex, mode: explore, lora: r/x.safetensors}\n")
+    common = dict(image=str(img), prompt="a man walks", prompt_file=None, variants=str(vfile), only=None,
+                  seeds="3", size="auto", length=9, negative_file=None, no_clean=False, name="s1",
+                  config="configs/infer_wan22.yaml", dry_run=False)
+    out = root / "outputs" / "sweep" / "s1"
+    # Array mode: two shards render their parts (no grid yet), then --report-only combines them.
     with MockComfy() as mc:
-        ns = sweep.argparse.Namespace(
-            image=str(img), prompt="a man walks", prompt_file=None, variants=str(vfile), only=None, seeds="3",
-            size="auto", length=9, negative_file=None, no_clean=False, name="s1",
-            config="configs/infer_wan22.yaml", server=mc.url, dry_run=False)
-        res = sweep.run(ns)
+        for i in range(2):
+            sweep.run(sweep.argparse.Namespace(**common, server=mc.url, shard=f"{i}/2", report_only=False))
         sent = [{v["_meta"]["title"]: v for v in p.values()} for p in mc.prompts.values()]
-    assert len(sent) == 3
+    assert len(sent) == 3 and not (out / "report.md").exists()
     lows = sorted((n["Sampler Low"]["inputs"]["cfg"], "LoRA" in n) for n in sent)
     assert lows == [(1.0, True), (1.0, True), (3.5, False)]   # explore cfg 1; lo cfg_low 1; base 3.5
-    out = root / "outputs" / "sweep" / "s1"
+    res = sweep.run(sweep.argparse.Namespace(**common, server=None, shard=None, report_only=True))
     assert (out / "report.md").exists() and (out / "grid_seed3.mp4").exists()
     assert [c["variant"] for c in res["groups"][0]["clips"]] == ["base", "lo", "ex"]
+    assert not list(out.glob(".input*"))   # atomic writes leave no temp files

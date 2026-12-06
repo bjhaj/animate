@@ -17,6 +17,8 @@ The prompt (with the trigger) is identical for every variant, LoRA or not, so th
 Outputs in outputs/sweep/<name>/: one clip per (variant, seed), grid_seed<k>.mp4 (all variants, labelled),
 metrics.json and report.md (settings + camera drift + figure motion + motion ratio vs the `reference` variant).
 Re-running skips finished clips, so a timed-out job can simply be resubmitted.
+Several GPUs: submit slurm/sweep.sbatch as an array (--array=0-3); each task renders a balanced share (--shard
+i/n), then `--report-only` (same args, login node) builds the combined grid + report.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ import argparse
 import json
 import logging
 import math
+import os
 import time
 from pathlib import Path
 
@@ -147,6 +150,37 @@ def write_report(out_root: Path, meta: dict, res: dict) -> Path:
     return p
 
 
+def clip_cost(job: dict) -> float:
+    """Relative render time: ~proportional to sampling steps x frames (explore 4 steps ~1.5 min, final 20 ~7)."""
+    return float(job["steps"]) * float(job["length"])
+
+
+def split_jobs(jobs: list[dict], spec: str | None) -> list[dict]:
+    """This shard's clips ('i/n'). Longest-first greedy balancing, so the 40-step clips don't pile up on one
+    GPU. Deterministic: every array task computes the same assignment and keeps its own part."""
+    if not spec:
+        return jobs
+    i, n = (int(x) for x in spec.split("/"))
+    if not 0 <= i < n:
+        raise ValueError(f"bad shard {spec}")
+    load = [0.0] * n
+    mine = set()
+    for k in sorted(range(len(jobs)), key=lambda k: (-clip_cost(jobs[k]), k)):
+        s = min(range(n), key=lambda s: (load[s], s))
+        load[s] += clip_cost(jobs[k])
+        if s == i:
+            mine.add(k)
+    return [j for k, j in enumerate(jobs) if k in mine]
+
+
+def _write_atomic(path: Path, write) -> None:
+    """Array tasks write the same shared files at the same moment; write a temp file and rename it over, so a
+    reader never sees a half-written file."""
+    tmp = path.with_name(f".{path.stem}.{os.getpid()}{path.suffix}")
+    write(tmp)
+    os.replace(tmp, path)
+
+
 def run(args: argparse.Namespace) -> dict:
     cfg = load_config(args.config)
     variants, reference = load_variants(args.variants, args.only)
@@ -156,7 +190,9 @@ def run(args: argparse.Namespace) -> dict:
     out_root.mkdir(parents=True, exist_ok=True)
     src = Path(args.image)
     size = parse_size(args.size, read_gray(src).shape[:2])
-    prepared = prepare_image(src, size, not args.no_clean, out_root / "input.png")
+    prepared = out_root / "input.png"
+    if not args.report_only:
+        _write_atomic(prepared, lambda p: prepare_image(src, size, not args.no_clean, p))
     prompt = full_prompt(Path(args.prompt_file).read_text() if args.prompt_file else args.prompt,
                          cfg.get("trigger", ""))
     negative = Path(args.negative_file).read_text().strip() if args.negative_file else None
@@ -165,13 +201,20 @@ def run(args: argparse.Namespace) -> dict:
     meta = {"name": name, "image": str(src), "prepared": str(prepared), "size": size, "length": args.length,
             "prompt": prompt, "negative": negative, "seeds": seeds, "reference": reference,
             "variants": variants}
-    (out_root / "sweep.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False))
-    for j in jobs:
+    _write_atomic(out_root / "sweep.json", lambda p: p.write_text(json.dumps(meta, indent=2, ensure_ascii=False)))
+    mine = split_jobs(jobs, args.shard)
+    for j in mine:
         log.info("%-28s %s", j["id"], settings_label(j))
-    log.info("%d clips -> %s", len(jobs), out_root)
+    log.info("%d of %d clips%s -> %s", len(mine), len(jobs), f" (shard {args.shard})" if args.shard else "",
+             out_root)
     if args.dry_run:
-        return {"jobs": jobs}
-    run_batch.run(cfg, jobs, batch, server=args.server)
+        return {"jobs": mine}
+    if not args.report_only:
+        run_batch.run(cfg, mine, batch, server=args.server)
+        if args.shard:   # other shards may still be rendering: the combined grid + report is a separate step
+            log.info("shard %s done. When every shard has finished, build the grid + report (login node is fine): "
+                     "rerun the same command with --report-only and without --server/--shard", args.shard)
+            return {"jobs": mine}
     res = analyse(out_root, jobs, reference, float(cfg["defaults"]["fps"]))
     (out_root / "metrics.json").write_text(json.dumps({**meta, **res}, indent=2, ensure_ascii=False))
     print(write_report(out_root, meta, res).read_text())
@@ -195,6 +238,9 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--config", default="configs/infer_wan22.yaml")
     ap.add_argument("--server", default=None)
     ap.add_argument("--dry-run", action="store_true", help="print the clip list and settings, render nothing")
+    ap.add_argument("--shard", default=None, help="i/n: render only this part (set by slurm/sweep.sbatch arrays)")
+    ap.add_argument("--report-only", action="store_true",
+                    help="render nothing; build the grid + report from the finished clips (after an array run)")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     run(args)
