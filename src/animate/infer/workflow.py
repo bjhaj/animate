@@ -60,15 +60,18 @@ WAN22: dict[str, list[Target]] = {
     # Second LoRA, stacked after the first on the low-noise branch (e.g. style S + Blender L, Dec 5).
     "lora2_name": [("LoRA 2", "lora_name")],
     "lora2_strength": [("LoRA 2", "strength_model")],
+    # First-last-frame workflow (wan22_flf2v.api.json): the clip is made to end on this image (bridges, loops).
+    "end_image": [("End Image", "image")],
     "lightx2v_high": [("Lightx2v High", "lora_name")],
     "lightx2v_low": [("Lightx2v Low", "lora_name")],
 }
 
 LORA_TITLE = "LoRA"
 LORA2_TITLE = "LoRA 2"
+END_IMAGE_TITLE = "End Image"
 LIGHTX2V_TITLES = ("Lightx2v High", "Lightx2v Low")
 OUTPUT_TITLE = "Save Frames"
-OPTIONAL_TITLES = {LORA_TITLE, LORA2_TITLE, *LIGHTX2V_TITLES}
+OPTIONAL_TITLES = {LORA_TITLE, LORA2_TITLE, END_IMAGE_TITLE, *LIGHTX2V_TITLES}
 # Back-compat alias: the Wan 2.1 map.
 PARAMS = WAN21
 
@@ -148,6 +151,10 @@ def build_prompt(template: dict, params: dict) -> dict:
     has_lora_node = LORA_TITLE in _titles(wf)
     if params.get("lora_name") and not has_lora_node:
         raise ValueError("this workflow has no LoRA node; LoRA isn't supported for it yet")
+    if params.get("end_image") and END_IMAGE_TITLE not in _titles(wf):
+        raise ValueError("job has an end_image but the workflow has no 'End Image' node; use wan22_flf2v.api.json")
+    if END_IMAGE_TITLE in _titles(wf) and not params.get("end_image"):
+        raise ValueError("this first-last-frame workflow needs an end_image")
     if params.get("lora2_name") and LORA2_TITLE not in _titles(wf):
         raise ValueError("this workflow has no 'LoRA 2' node; a second LoRA isn't supported for it")
     if not params.get("lora2_name"):

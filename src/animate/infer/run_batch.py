@@ -56,11 +56,13 @@ def run_job(client: ComfyClient, template: dict, job: dict, cfg: dict, out_dir: 
     t0 = time.time()
     p = resolve_job(job, cfg)
     uploaded = client.upload_image(p["image"])
+    end = client.upload_image(p["end_image"]) if p.get("end_image") else None
     jid = safe_id(job["id"])
     # build_prompt ignores keys the workflow layout doesn't use, so pass everything resolved.
     wf = build_prompt(template, {
         **p,
         "image": uploaded,
+        "end_image": end,
         "prompt": p["prompt_text"],
         "negative": p["negative"],
         "filename_prefix": f"animate/{safe_id(batch)}/{jid}/frame",

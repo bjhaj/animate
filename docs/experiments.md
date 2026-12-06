@@ -3,6 +3,23 @@
 One entry per experiment: question, setup, job IDs, where the outputs are, the artist's assessment, decision.
 (Sprint plan §0.1 item 6.) Newest first.
 
+## 2026-12-05 (evening) · First hand tests of L (Blender LoRA), preliminary
+
+**Setup.** ComfyUI by hand, explore mode (`wan22_i2v.api.json`: Lightx2v 4-step, cfg 1), beggar drawing (IMG_3429),
+L = `wan22_L_ink_r16` at step 750 of 1500 (mid-training, converted early), alone and stacked after a style LoRA at
+partial strength (LoRA 2 slot, low-noise branch only).
+
+**Artist's assessment.** Early results "seem great": L captured cloth dynamics and kept the rough cross-hatching
+and the boiling quality of the drawings; "huge results/benefits", more than the style LoRA alone.
+
+**Interpretation (to confirm).** The Blender renders lay hatching in screen space and re-form it every frame (a
+known limit of the renderer, docs/geometry_aware_ink_animation_sprint.md §0.1 item 4). L appears to have learned
+this as marks that are redrawn per frame, i.e. the hand-drawn "redraw/boil" look the project wanted (Dec 3), while
+the cloth motion carries over from the simulated cloak.
+
+**Next.** Final L checkpoint (step 1500, ~23:00 Dec 5) → systematic sweep: L checkpoint x L strength x style
+strength (from `strength_explore`), beggar, 2 seeds. Save the best hand-made clips (ComfyUI embeds the settings).
+
 ## 2026-12-05 · Render-mode diagnosis sweep (`style_diag`)
 
 **Question.** The style LoRA looked right in explore mode but, in final mode, lost the look, the face drifted and

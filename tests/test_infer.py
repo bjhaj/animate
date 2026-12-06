@@ -303,3 +303,108 @@ def test_sweep_through_mock(root, tmp_path):
     assert (out / "report.md").exists() and (out / "grid_seed3.mp4").exists()
     assert [c["variant"] for c in res["groups"][0]["clips"]] == ["base", "lo", "ex"]
     assert not list(out.glob(".input*"))   # atomic writes leave no temp files
+
+
+def test_first_last_frame_workflow(root, tmp_path):
+    from conftest import synthetic_drawing
+    t = load_template("comfy/workflows/wan22_flf2v.api.json")
+    p = build_prompt(t, {"image": "a.png", "end_image": "b.png", "lora_name": "s/S.safetensors",
+                         "lora2_name": "l/L.safetensors", "lightx2v": True, "length": 33})
+    i2v = node_by_title(p, "Image To Video")[1]
+    assert i2v["class_type"] == "WanFirstLastFrameToVideo" and i2v["inputs"]["length"] == 33
+    assert i2v["inputs"]["start_image"][0] == node_by_title(p, "Start Image")[0]
+    assert i2v["inputs"]["end_image"][0] == node_by_title(p, "End Image")[0]
+    assert node_by_title(p, "End Image")[1]["inputs"]["image"] == "b.png"
+    validate(p)
+    with pytest.raises(ValueError):          # the bridge workflow needs an end image
+        build_prompt(t, {"image": "a.png"})
+    with pytest.raises(ValueError):          # the plain I2V workflow can't take one
+        build_prompt(load_template(WF22), {"image": "a.png", "end_image": "b.png"})
+    # Through the runner: both images are uploaded and patched in.
+    a, b = tmp_path / "a.png", tmp_path / "b.png"
+    write_gray(a, synthetic_drawing(832, 480))
+    write_gray(b, synthetic_drawing(832, 480))
+    cfg = load_config("configs/infer_wan22.yaml")
+    cfg["comfy"]["workflow"] = "comfy/workflows/wan22_flf2v.api.json"
+    job = {"id": "bridge", "image": str(a), "end_image": str(b), "prompt": "he walks on", "length": 9,
+           "width": 480, "height": 832}
+    with MockComfy() as mc:
+        assert run_batch.run(cfg, [job], "flf", server=mc.url)["ok"] == 1
+        sent = next(iter(mc.prompts.values()))
+    s_img = node_by_title(sent, "Start Image")[1]["inputs"]["image"]
+    e_img = node_by_title(sent, "End Image")[1]["inputs"]["image"]
+    assert s_img and e_img and s_img != e_img
+
+
+def _gait(n, phase, period=12, size=(208, 120)):
+    """Synthetic 'walk': a dot going round a circle (a repeating cycle), starting at a given phase."""
+    import cv2
+    import numpy as np
+    h, w = size
+    out = []
+    for t in range(n):
+        a = 2 * np.pi * (t + phase) / period
+        img = np.zeros((h, w), np.float32)
+        cv2.circle(img, (int(w / 2 + 30 * np.cos(a)), int(h / 2 + 30 * np.sin(a))), 8, 255, -1)
+        out.append(img)
+    return np.stack(out)
+
+
+def test_loop_join_matches_gait_phase():
+    from animate.infer import loop
+    a, b = _gait(81, 0), _gait(81, 5)
+    cost, i, j = loop.best_join(a, b, out_frac=0.3, in_range=(10, 30), w=2)
+    assert cost < 1e-6                                    # an exact phase match exists
+    assert (i - (j - 1 + 5)) % 12 == 0                    # b's frame before the cut = a's out frame, in phase
+    assert i >= 57 and 10 <= j <= 30
+    step = loop.typical_step(a)
+    assert step > 0
+
+
+def test_loop_order_search_and_plan():
+    from animate.infer import loop
+    # 3 clips: joins 0->1, 1->2, 2->0 are cheap; the reverse direction is expensive.
+    cheap = {(0, 1): (1.0, 70, 12), (1, 2): (2.0, 72, 15), (2, 0): (1.5, 75, 20)}
+    joins = {(a, b): cheap.get((a, b), (9.0, 70, 12)) for a in range(3) for b in range(3) if a != b}
+    best = loop.best_orders(joins, 3, 2)
+    assert best[0]["order"] == [0, 1, 2] and best[0]["worst"] == 2.0 and best[1]["worst"] == 9.0
+    segs = loop.plan_cycle([0, 1, 2], joins, threshold=1.6)
+    assert [(s["clip"], s["start"], s["end"], s["join"]) for s in segs] == [
+        (0, 20, 70, "cut"), (1, 12, 72, "bridge"), (2, 15, 75, "cut")]
+
+
+def test_loop_through_mock(root, tmp_path):
+    from conftest import synthetic_drawing
+
+    from animate.infer import loop
+    img = tmp_path / "d.png"
+    write_gray(img, synthetic_drawing(700, 500))
+    shot = tmp_path / "shot.yaml"
+    shot.write_text("name: t_loop\nimage: " + str(img) + "\nclips: 3\nseed: 5\nlength: 13\nbridge_length: 5\n"
+                    "in_range: [3, 5]\nout_frac: 0.3\ncut_factor: 0\norders: 2\n"
+                    "prompts: [he shuffles forward]\n"
+                    "lora: {name: s/S.safetensors, strength: 0.25}\nlora2: {name: l/L.safetensors, strength: 1.0}\n"
+                    "repeat: 2\n")
+    ns = dict(shot=str(shot), config="configs/infer_wan22.yaml", dry_run=False, plan_only=False)
+    with MockComfy() as mc:
+        plan = loop.run(loop.argparse.Namespace(**ns, server=mc.url))
+        sent = [{v["_meta"]["title"]: v for v in p.values()} for p in mc.prompts.values()]
+    walks = [s for s in sent if s["Image To Video"]["class_type"] == "WanImageToVideo"]
+    bridges = [s for s in sent if s["Image To Video"]["class_type"] == "WanFirstLastFrameToVideo"]
+    assert len(walks) == 3 and {w["Sampler High"]["inputs"]["noise_seed"] for w in walks} == {5, 6, 7}
+    assert all(s["LoRA"]["inputs"]["strength_model"] == 0.25 and s["LoRA 2"]["inputs"]["strength_model"] == 1.0
+               for s in sent)
+    # cut_factor 0: every join of the 2 kept orders is bridged (orders of 3 clips: 0-1-2 and 0-2-1 -> 6 joins).
+    assert len(bridges) == 6 and all(b["Image To Video"]["inputs"]["length"] == 5 for b in bridges)
+    o1 = plan["orders"][0]
+    expect = sum(s["end"] - s["start"] + 1 for s in o1["segments"]) + 3 * (5 - 2)
+    assert o1["frames"] == expect
+    assert all(3 <= s["start"] and s["end"] >= 9 for s in o1["segments"])   # standing start never used
+    out = root / "outputs" / "loops" / "t_loop"
+    assert (out / "cycle_order1.mp4").exists() and (out / "cycle_order2.mp4").exists()
+    assert probe(out / "cycle_x2.mp4")["frames"] == 2 * o1["frames"]
+    assert (out / "plan.json").exists()
+    # --plan-only re-scores from the rendered clips without a server.
+    again = loop.run(loop.argparse.Namespace(**{**ns, "plan_only": True}, server=None))
+    assert again["orders"][0]["order"] == o1["order"]
+
