@@ -213,11 +213,11 @@ def test_cfg_high_low_override():
 def test_sweep_variants_file_and_jobs():
     from animate.infer import sweep
     vs, ref = sweep.load_variants("configs/sweeps/style_diag.yaml")
-    assert ref == "base_final" and len(vs) == 12
+    assert ref == "base_final" and len(vs) == 15
     cfg = load_config("configs/infer_wan22.yaml")
     js = sweep.make_jobs(__import__("pathlib").Path("x.png"), "baazink style, a man turns", vs, [1, 2],
                          cfg["modes"], (480, 832), 81, None)
-    assert len(js) == 24 and len({j["id"] for j in js}) == 24
+    assert len(js) == 30 and len({j["id"] for j in js}) == 30
     by = {j["id"]: j for j in js}
     assert by["base_final_seed1"]["lora_name"] is None and by["base_final_seed1"]["steps"] == 20
     assert by["S3000_explore_seed1"]["lightx2v"] is True and by["S3000_explore_seed1"]["steps"] == 4

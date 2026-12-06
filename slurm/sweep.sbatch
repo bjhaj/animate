@@ -12,7 +12,7 @@
 #   sbatch slurm/sweep.sbatch --image <drawing> --prompt-file <prompt.txt> \
 #       --variants configs/sweeps/style_diag.yaml --name diag_test
 # Results: $ANIMATE_ROOT/outputs/sweep/<name>/ (report.md, grid_seed*.mp4, one folder per clip).
-# Timing: style_diag.yaml is ~1.5 h per seed at 81 frames; for 2 seeds submit with -t 0-07:00.
+# Timing: style_diag.yaml is ~1.8 h per seed at 81 frames; for 2 seeds submit with -t 0-05:00.
 # Finished clips are skipped, so resubmitting the same command after a timeout picks up where it stopped.
 set -euo pipefail
 source slurm/common.sh

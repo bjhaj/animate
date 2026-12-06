@@ -10,7 +10,7 @@
 #   S3000_40steps                     too few sampling steps for the undistilled model (blur)
 #   S3000_switch8                     LoRA gets 12 of 20 steps (handover at noise ~0.88, inside its 0-0.9 range)
 #   S3000_x0.6, S1000_final, S500_final   too strong / overtrained
-# Clip time (81 frames, A100): explore ~1-2 min, final ~6-8 min, 40 steps ~13-15 min -> ~1.5 h per seed.
+# Clip time (81 frames, A100): explore ~1-2 min, final ~6-8 min, 40 steps ~13-15 min -> ~1.8 h per seed (15 variants).
 reference: base_final        # motion ratio = figure motion / this variant's (same seed)
 
 variants:
@@ -26,3 +26,7 @@ variants:
   - {name: S3000_x0.6, mode: final, lora: wan22_lo_r32/wan22_lo_r32.safetensors, strength: 0.6}
   - {name: S1000_final, mode: final, lora: wan22_lo_r32/wan22_lo_r32-step00001000.safetensors}
   - {name: S500_final, mode: final, lora: wan22_lo_r32/wan22_lo_r32-step00000500.safetensors}
+  # Added Dec 5: fixes combined, the explore look at an earlier checkpoint, and the checkpoint closest to debug.
+  - {name: S3000_combo, mode: final, lora: wan22_lo_r32/wan22_lo_r32.safetensors, cfg_high: 3.5, cfg_low: 1.0, switch_frac: 0.4}
+  - {name: S1000_explore, mode: explore, lora: wan22_lo_r32/wan22_lo_r32-step00001000.safetensors}
+  - {name: S250_final, mode: final, lora: wan22_lo_r32/wan22_lo_r32-step00000250.safetensors}
