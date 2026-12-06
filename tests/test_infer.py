@@ -168,7 +168,10 @@ def test_wan22_batch_through_mock(root, tmp_path):
         assert run_batch.run(cfg, js, "w22", server=mc.url)["ok"] == 2
         sent = next(iter(mc.prompts.values()))
     assert node_by_title(sent, "Diffusion Model High")[1]["inputs"]["unet_name"].startswith("wan2.2_i2v_high")
-    assert node_by_title(sent, "Sampler High")[1]["inputs"]["end_at_step"] == 10
+    # Default = explore mode since Dec 5: Lightx2v on, 4 steps, handover after 2, cfg 1.
+    hi = node_by_title(sent, "Sampler High")[1]["inputs"]
+    assert hi["end_at_step"] == 2 and hi["steps"] == 4 and hi["cfg"] == 1.0
+    assert node_by_title(sent, "Lightx2v Low")[1]["inputs"]["strength_model"] == 1.0
 
 
 def test_ab_test_through_mock(root, tmp_path):

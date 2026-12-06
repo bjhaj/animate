@@ -35,8 +35,8 @@ import numpy as np
 import yaml
 
 from animate.common.config import load_config
-from animate.common.images import read_gray
-from animate.common.video import read_frames, write_video
+from animate.common.images import read_gray, read_rgb
+from animate.common.video import write_video
 from animate.infer import run_batch
 from animate.infer.ab_test import _label, clip_motion, full_prompt, parse_size, prepare_image
 
@@ -95,17 +95,31 @@ def settings_label(job: dict) -> str:
     return f"{job['mode']} {steps}st cfg {ch:g}/{cl:g} sw{sw} | {lora}"
 
 
+class _LazyGrid:
+    """Grid frames built one at a time from the clips' frame files. Holding every frame of 15 clips in memory
+    got the --report-only step killed on Sol's login node (Dec 5); this keeps one grid frame in memory."""
+
+    def __init__(self, clips: list[tuple[str, Path]], cols: int):
+        self.labels = [label for label, _ in clips]
+        self.files = [sorted(p for p in Path(d).iterdir() if p.suffix.lower() == ".png") for _, d in clips]
+        self.n = min(len(f) for f in self.files)
+        self.cols = cols
+        self.rows = math.ceil(len(clips) / cols)
+
+    def __len__(self) -> int:
+        return self.n
+
+    def __getitem__(self, i: int) -> np.ndarray:
+        if not 0 <= i < self.n:
+            raise IndexError(i)
+        tiles = [_label(read_rgb(f[i]), label) for label, f in zip(self.labels, self.files, strict=True)]
+        blank = np.full_like(tiles[0], 255)
+        tiles += [blank] * (self.rows * self.cols - len(tiles))
+        return np.vstack([np.hstack(tiles[r * self.cols:(r + 1) * self.cols]) for r in range(self.rows)])
+
+
 def grid(clips: list[tuple[str, Path]], out: Path, fps: float, cols: int = 4) -> Path:
-    vids = [(label, read_frames(d)) for label, d in clips]
-    n = min(len(v) for _, v in vids)
-    h, w = vids[0][1][0].shape[:2]
-    blank = np.full((h, w, 3), 255, np.uint8)
-    rows = math.ceil(len(vids) / cols)
-    frames = []
-    for i in range(n):
-        tiles = [_label(v[i], label) for label, v in vids] + [blank] * (rows * cols - len(vids))
-        frames.append(np.vstack([np.hstack(tiles[r * cols:(r + 1) * cols]) for r in range(rows)]))
-    return write_video(out, frames, fps=fps, crf=18)
+    return write_video(out, _LazyGrid(clips, cols), fps=fps, crf=18)
 
 
 def analyse(out_root: Path, jobs: list[dict], reference: str | None, fps: float) -> dict:

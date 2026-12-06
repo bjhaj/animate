@@ -1,0 +1,48 @@
+# Dec 5: how much LoRA, in explore mode (the main render mode after style_diag, docs/experiments.md).
+# On the beggar drawing (IMG_3429) the artist slightly preferred NO LoRA in explore mode: the LoRAs kept the face
+# and the rough shapes but were stiffer (91-96% of the motion) with less contrast. Does a lower strength keep the
+# line quality and give back the flexibility, and how does that depend on the amount of training?
+# Strength ladder 0.1-1.5 for the debug LoRA (100 steps, 6 drawings) and S (55 drawings) at 500/1000/2000/3000.
+# The chosen strength also sets the LoRA used to generate the self-distillation clips.
+#   sbatch --array=0-5 -t 0-01:00 slurm/sweep.sbatch --image <IMG_3429> --prompt-file <beggar_prompt.txt> \
+#       --variants configs/sweeps/strength_explore.yaml --seeds 1,2 --name strength_beggar
+# 36 variants x 2 seeds = 72 explore clips at 81 frames, ~51 s each on an A100 = ~1 GPU-hour (~13 min on 6 GPUs).
+reference: base
+
+variants:
+  - {name: base, mode: explore}
+  - {name: debug_x0.1, mode: explore, lora: wan22_debug/wan22_debug.safetensors, strength: 0.1}
+  - {name: debug_x0.2, mode: explore, lora: wan22_debug/wan22_debug.safetensors, strength: 0.2}
+  - {name: debug_x0.3, mode: explore, lora: wan22_debug/wan22_debug.safetensors, strength: 0.3}
+  - {name: debug_x0.5, mode: explore, lora: wan22_debug/wan22_debug.safetensors, strength: 0.5}
+  - {name: debug_x0.75, mode: explore, lora: wan22_debug/wan22_debug.safetensors, strength: 0.75}
+  - {name: debug_x1.0, mode: explore, lora: wan22_debug/wan22_debug.safetensors, strength: 1.0}
+  - {name: debug_x1.5, mode: explore, lora: wan22_debug/wan22_debug.safetensors, strength: 1.5}
+  - {name: S500_x0.1, mode: explore, lora: wan22_lo_r32/wan22_lo_r32-step00000500.safetensors, strength: 0.1}
+  - {name: S500_x0.2, mode: explore, lora: wan22_lo_r32/wan22_lo_r32-step00000500.safetensors, strength: 0.2}
+  - {name: S500_x0.3, mode: explore, lora: wan22_lo_r32/wan22_lo_r32-step00000500.safetensors, strength: 0.3}
+  - {name: S500_x0.5, mode: explore, lora: wan22_lo_r32/wan22_lo_r32-step00000500.safetensors, strength: 0.5}
+  - {name: S500_x0.75, mode: explore, lora: wan22_lo_r32/wan22_lo_r32-step00000500.safetensors, strength: 0.75}
+  - {name: S500_x1.0, mode: explore, lora: wan22_lo_r32/wan22_lo_r32-step00000500.safetensors, strength: 1.0}
+  - {name: S500_x1.5, mode: explore, lora: wan22_lo_r32/wan22_lo_r32-step00000500.safetensors, strength: 1.5}
+  - {name: S1000_x0.1, mode: explore, lora: wan22_lo_r32/wan22_lo_r32-step00001000.safetensors, strength: 0.1}
+  - {name: S1000_x0.2, mode: explore, lora: wan22_lo_r32/wan22_lo_r32-step00001000.safetensors, strength: 0.2}
+  - {name: S1000_x0.3, mode: explore, lora: wan22_lo_r32/wan22_lo_r32-step00001000.safetensors, strength: 0.3}
+  - {name: S1000_x0.5, mode: explore, lora: wan22_lo_r32/wan22_lo_r32-step00001000.safetensors, strength: 0.5}
+  - {name: S1000_x0.75, mode: explore, lora: wan22_lo_r32/wan22_lo_r32-step00001000.safetensors, strength: 0.75}
+  - {name: S1000_x1.0, mode: explore, lora: wan22_lo_r32/wan22_lo_r32-step00001000.safetensors, strength: 1.0}
+  - {name: S1000_x1.5, mode: explore, lora: wan22_lo_r32/wan22_lo_r32-step00001000.safetensors, strength: 1.5}
+  - {name: S2000_x0.1, mode: explore, lora: wan22_lo_r32/wan22_lo_r32-step00002000.safetensors, strength: 0.1}
+  - {name: S2000_x0.2, mode: explore, lora: wan22_lo_r32/wan22_lo_r32-step00002000.safetensors, strength: 0.2}
+  - {name: S2000_x0.3, mode: explore, lora: wan22_lo_r32/wan22_lo_r32-step00002000.safetensors, strength: 0.3}
+  - {name: S2000_x0.5, mode: explore, lora: wan22_lo_r32/wan22_lo_r32-step00002000.safetensors, strength: 0.5}
+  - {name: S2000_x0.75, mode: explore, lora: wan22_lo_r32/wan22_lo_r32-step00002000.safetensors, strength: 0.75}
+  - {name: S2000_x1.0, mode: explore, lora: wan22_lo_r32/wan22_lo_r32-step00002000.safetensors, strength: 1.0}
+  - {name: S2000_x1.5, mode: explore, lora: wan22_lo_r32/wan22_lo_r32-step00002000.safetensors, strength: 1.5}
+  - {name: S3000_x0.1, mode: explore, lora: wan22_lo_r32/wan22_lo_r32.safetensors, strength: 0.1}
+  - {name: S3000_x0.2, mode: explore, lora: wan22_lo_r32/wan22_lo_r32.safetensors, strength: 0.2}
+  - {name: S3000_x0.3, mode: explore, lora: wan22_lo_r32/wan22_lo_r32.safetensors, strength: 0.3}
+  - {name: S3000_x0.5, mode: explore, lora: wan22_lo_r32/wan22_lo_r32.safetensors, strength: 0.5}
+  - {name: S3000_x0.75, mode: explore, lora: wan22_lo_r32/wan22_lo_r32.safetensors, strength: 0.75}
+  - {name: S3000_x1.0, mode: explore, lora: wan22_lo_r32/wan22_lo_r32.safetensors, strength: 1.0}
+  - {name: S3000_x1.5, mode: explore, lora: wan22_lo_r32/wan22_lo_r32.safetensors, strength: 1.5}

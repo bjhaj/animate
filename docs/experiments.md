@@ -1,0 +1,54 @@
+# Experiment log
+
+One entry per experiment: question, setup, job IDs, where the outputs are, the artist's assessment, decision.
+(Sprint plan §0.1 item 6.) Newest first.
+
+## 2026-12-05 · Render-mode diagnosis sweep (`style_diag`)
+
+**Question.** The style LoRA looked right in explore mode but, in final mode, lost the look, the face drifted and
+blurred. Is that the LoRA (amount of training), the guidance (cfg 3.5), the sampling steps, the handover point,
+or the prompt?
+
+**Setup.** One drawing (`IMG_3429`, hunched beggar with bowl and cane, portrait 480x832), 81 frames @ 16 fps,
+new style-free negative prompt (configs/infer.yaml). 15 variants x 2 seeds with the original prompt, plus
+6 variants x 1 seed with a "calm" prompt (minus "Shadows on his face shift as he turns his head." and "Lines
+shift and boil."). Variants: configs/sweeps/style_diag.yaml.
+- explore = Lightx2v 4 steps (2 high + 2 low), cfg 1; final = 20 steps (10 + 10), cfg 3.5, no Lightx2v.
+- LoRAs: none; debug (100 steps, 6 drawings, rank 16); S = wan22_lo_r32 (rank 32, 55 drawings) at 250 / 500 /
+  1000 / 3000 steps, and 3000 at strength 0.6.
+- Final-mode setting changes on S3000: cfg 1 on the low-noise half; that + handover at step 8; 40 steps;
+  handover at step 8.
+
+**Jobs.** Sol array jobs 3213386 (6 GPUs, 30 clips) and 3213387 (2 GPUs, 6 clips); ~6 min per final clip,
+~1 min per explore clip on an A100. Outputs: `$ANIMATE_ROOT/outputs/sweep/diag_beggar{,_calm}/`; side-by-side
+videos with descriptions: `~/applied_project/sweep_results/compare/` (GUIDE.md lists every tile).
+
+**Artist's assessment (per comparison video).**
+1-2. Explore vs final: in final mode (S3000 and debug) the figure ripples and bounces in place instead of
+   walking, and moves much less; with seed 2 (he looks down, then back) the final-mode faces distort into thinly
+   hatched blobs, while explore keeps the face's shape and angles. S3000 explore and debug explore look similar;
+   debug's face moves a bit more and is less locked to the pose.
+3. Final mode, no LoRA vs debug vs S3000: motion is bad in all three (bouncing in place, rippling); the base
+   loses the face quickly; debug and S3000 look alike.
+4. Explore mode, no LoRA vs debug vs S3000 vs S1000: the best set; the beggar actually walks. The LoRAs keep the
+   face exactly and keep the rough shape of the feet, but are less flexible; the base has more flexible motion
+   and stronger contrast between darks and lights. The artist slightly prefers the base here.
+5. Original vs calm prompt: very slight difference in final mode, none in explore; final mode still doesn't
+   move forward.
+6. Final-mode setting changes (cfg low 1, combo, 40 steps, handover 8): none fix the motion.
+7. S checkpoints 250-3000 and strength 0.6 in final mode: motion bad in all.
+
+**Measured motion** (figure motion after removing camera drift, relative to the no-LoRA clip of the same mode
+and seed): explore: debug 0.96 / 0.93, S3000 0.93 / 0.91, S1000 0.93 / 0.93 (seeds 1 / 2). Final-mode LoRA
+variants vs no-LoRA final: 0.87-0.94.
+
+**Conclusions.**
+- The bad motion and the face loss in final mode come from final mode itself: they occur without any LoRA, and
+  no final-mode setting tried (low-half cfg, handover, 40 steps) or checkpoint fixes them.
+- Explore mode (Lightx2v 4-step, cfg 1) gives real walking, keeps the face, and keeps the LoRA's look.
+- In explore mode the LoRAs cost ~4-9% of the motion and some flexibility and contrast; on this one drawing the
+  artist slightly preferred no LoRA. One drawing can't decide base vs LoRA.
+
+**Decision.** Explore mode becomes the main render mode (comparisons, L/M evaluation, final pieces). This
+reverses the plan's "undistilled inference as the principal comparison" (sprint plan §5 C3) on the evidence
+above. Next: base vs LoRA strength/checkpoint in explore mode on 4-5 val drawings, scored by the artist.
