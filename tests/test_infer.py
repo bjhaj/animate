@@ -408,3 +408,18 @@ def test_loop_through_mock(root, tmp_path):
     again = loop.run(loop.argparse.Namespace(**{**ns, "plan_only": True}, server=None))
     assert again["orders"][0]["order"] == o1["order"]
 
+
+
+def test_prepare_like_comfy_crops_and_keeps_colour(tmp_path):
+    import cv2
+    import numpy as np
+
+    from animate.common.images import read_rgb
+    from animate.infer.ab_test import prepare_like_comfy
+    img = np.full((400, 300, 3), (200, 180, 160), np.uint8)       # 3:4 photo, warm paper
+    cv2.rectangle(img, (0, 0), (29, 399), (0, 0, 0), -1)           # dark page edge on the left
+    cv2.imwrite(str(tmp_path / "p.jpg"), img[..., ::-1])
+    out = read_rgb(prepare_like_comfy(tmp_path / "p.jpg", (480, 832), tmp_path / "o.png"))
+    assert out.shape == (832, 480, 3)
+    assert out[:, :5].mean() > 150                                 # the side strip was cropped away, no padding
+    assert abs(int(out[400, 240, 0]) - int(out[400, 240, 2])) > 20  # colour kept

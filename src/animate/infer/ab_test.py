@@ -28,7 +28,7 @@ import cv2
 import numpy as np
 
 from animate.common.config import load_config
-from animate.common.images import read_gray, write_gray
+from animate.common.images import read_gray, read_rgb, write_gray, write_rgb
 from animate.common.video import read_frames, write_video
 from animate.data_prep.clean import CleanParams, clean_scan
 from animate.data_prep.normalize import fit_canvas
@@ -47,6 +47,24 @@ def parse_size(spec: str, img_shape: tuple[int, int]) -> tuple[int, int]:
     if w % 16 or h % 16:
         raise ValueError(f"size must be divisible by 16, got {w}x{h}")
     return w, h
+
+
+def prepare_like_comfy(src: Path, size: tuple[int, int], out: Path) -> Path:
+    """What ComfyUI's WanImageToVideo does with a photo: centre-crop to the target aspect, resize, keep colour.
+    (Fitting the whole photo instead shrinks the figure and adds paper bands and page edges; Dec 6 loop run.)"""
+    img = read_rgb(src)
+    W, H = size
+    h, w = img.shape[:2]
+    if w / h > W / H:                       # too wide: crop the sides
+        cw = int(round(h * W / H))
+        img = img[:, (w - cw) // 2:(w - cw) // 2 + cw]
+    else:                                   # too tall: crop top and bottom
+        ch = int(round(w * H / W))
+        img = img[(h - ch) // 2:(h - ch) // 2 + ch]
+    import cv2
+    img = cv2.resize(img, (W, H), interpolation=cv2.INTER_AREA)
+    write_rgb(out, img)
+    return out
 
 
 def prepare_image(src: Path, size: tuple[int, int], clean: bool, out: Path) -> Path:

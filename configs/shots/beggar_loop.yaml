@@ -1,11 +1,11 @@
 # Endless beggar: 8 walking clips joined mid-stride (never back to the drawing's standing pose) into one cycle.
 # Clip settings copied from the Dec 5 hand tests (clip wan22_00024, judged good): explore mode, the photo as is
-# (clean: false), S1000 at 0.25 + L at 1.0, the artist's prompt unchanged.
+# (prep: comfy), S1000 at 0.25 + L at 1.0, the artist's prompt unchanged.
 #   sbatch slurm/loop.sbatch --shot configs/shots/beggar_loop.yaml
 # Then pick by eye among cycle_order1/2/3.mp4 (the 3 best clip orders).
-name: beggar_loop
+name: beggar_loop_v2        # v1 (Dec 6) started from a shrunken, padded photo
 image: /scratch/bjhaj/animate/sweep_inputs/IMG_3429.jpg
-clean: false
+prep: comfy                 # centre-crop + resize, colour kept: same input as the ComfyUI hand tests
 clips: 8
 seed: 1
 length: 81

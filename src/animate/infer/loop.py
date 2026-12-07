@@ -21,7 +21,8 @@ standing pose never appears; each clip still starts from the clean drawing, so d
 Shot YAML:
     name: beggar_loop
     image: /scratch/.../sweep_inputs/IMG_3429.jpg
-    clean: false                # true = prep the drawing like the training data
+    prep: comfy                 # comfy = centre-crop + resize, colour kept (what ComfyUI does; default)
+                                # clean = like the training data (cleaned, white paper); fit = whole photo, padded
     clips: 8                    # 2-9 (orders are searched exhaustively)
     seed: 1
     prompts: [<walk prompt>]    # cycled over the clips (one prompt = only the seed differs)
@@ -60,7 +61,7 @@ from animate.common.config import load_config
 from animate.common.images import read_gray, read_rgb
 from animate.common.video import write_video
 from animate.infer import run_batch
-from animate.infer.ab_test import full_prompt, parse_size, prepare_image
+from animate.infer.ab_test import full_prompt, parse_size, prepare_image, prepare_like_comfy
 
 log = logging.getLogger("loop")
 FLF_WORKFLOW = "comfy/workflows/wan22_flf2v.api.json"
@@ -70,10 +71,14 @@ MAX_CLIPS = 9               # (N-1)! orders: 40320 at 9
 
 def load_shot(path: str | Path) -> dict:
     s = yaml.safe_load(Path(path).read_text())
-    defaults = {"clean": True, "clips": 8, "seed": 1, "length": 81, "bridge_length": 17, "mode": "explore",
+    defaults = {"prep": "comfy", "clips": 8, "seed": 1, "length": 81, "bridge_length": 17, "mode": "explore",
                 "repeat": 3, "in_range": [10, 30], "out_frac": 0.3, "window": 2, "cut_factor": 0.5, "orders": 3}
     for k, v in defaults.items():
         s.setdefault(k, v)
+    if "clean" in s and "prep" not in yaml.safe_load(Path(path).read_text()):   # old key
+        s["prep"] = "clean" if s["clean"] else "fit"
+    if s["prep"] not in ("comfy", "clean", "fit"):
+        raise ValueError(f"shot {path}: prep must be comfy, clean or fit, got {s['prep']!r}")
     if isinstance(s.get("prompts"), str):
         s["prompts"] = [s["prompts"]]
     for key in ("name", "image", "prompts"):
@@ -235,7 +240,10 @@ def run(args: argparse.Namespace) -> dict:
 
     drawing = out_root / "drawing.png"
     if not args.plan_only or not drawing.exists():
-        prepare_image(src, size, bool(shot["clean"]), drawing)
+        if shot["prep"] == "comfy":
+            prepare_like_comfy(src, size, drawing)
+        else:
+            prepare_image(src, size, shot["prep"] == "clean", drawing)
     walks = walk_jobs(shot, drawing, size, prompt_of, mode_cfg)
     n = len(walks)
     for j in walks:

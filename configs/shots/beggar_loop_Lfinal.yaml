@@ -1,0 +1,33 @@
+# Endless beggar: 8 walking clips joined mid-stride (never back to the drawing's standing pose) into one cycle.
+# Clip settings copied from the Dec 5 hand tests (clip wan22_00024, judged good): explore mode, the photo as is
+# (prep: comfy), S1000 at 0.25 + L at 1.0, the artist's prompt unchanged.
+#   sbatch slurm/loop.sbatch --shot configs/shots/beggar_loop_Lfinal.yaml
+# Then pick by eye among cycle_order1/2/3.mp4 (the 3 best clip orders).
+name: beggar_loop_v2_Lfinal  # same as beggar_loop.yaml (L at step 750) except L = the final checkpoint
+image: /scratch/bjhaj/animate/sweep_inputs/IMG_3429.jpg
+prep: comfy                 # centre-crop + resize, colour kept: same input as the ComfyUI hand tests
+clips: 8
+seed: 1
+length: 81
+mode: explore
+lora: {name: wan22_lo_r32/wan22_lo_r32-step00001000.safetensors, strength: 0.25}
+# L = the final checkpoint (step 1500). Same seeds as beggar_loop.yaml, so the two loops differ only in L.
+lora2: {name: wan22_L_ink_r16/wan22_L_ink_r16.safetensors, strength: 1.0}
+# Joins: enter each clip once he is moving (frames 10-30), leave it in its last 30%, match 3 frames of motion,
+# cut directly if the jump is under half a normal frame step, otherwise a 17-frame bridge between the two frames.
+in_range: [10, 30]
+out_frac: 0.3
+window: 2
+cut_factor: 0.5
+bridge_length: 17
+orders: 3
+repeat: 3
+prompts:
+  - >-
+    baazink style, black ink drawing on white paper. A hunched old beggar shuffles slowly toward the left of the
+    frame, leaning on his walking stick with each step. He holds a small bowl out steadily in front of him in his
+    right hand. His head stays turned toward the left, looking ahead in the direction he walks with weary, hopeful
+    eyes, with only a couple of brief, slight glances back toward the right before turning forward again. His body
+    sways with his uneven, limping steps, the cane planting and lifting in rhythm. His shadow on the ground moves
+    with him. Shadows on his face shift as he turns his head. Lines shift as he moves. Locked-off shot, no zoom, no
+    pan. Slow, labored, melancholic motion.
