@@ -24,7 +24,9 @@ frame 0 is not the anchor (difference 15 vs 5 to the previous segment). Dropping
 
 **Artist's assessment.** SVI "was so close to being really great", but the beggar walks off the page (measured: his
 position holds within ±10 px; the view pans off the sheet onto the desk and another page in segment 3), he walks
-really slowly, and there is limited head movement. B and C: (pending).
+really slowly, and there is limited head movement. B (both 5 and 9 frames): "terrible at keeping the style quality". It becomes increasingly black and white, and the
+gait speeds up. 9 frames looks worse still: lines thicker and blurred. This matches the measurements (darkness 90 ->
+116-133, motion more than doubling). C: (pending).
 
 **Interpretation.** SVI carries motion across segments, including a slow camera drift, which accumulates; plain I2V
 (C) restarts from a frame each time and does not. Multi-frame conditioning (B), which the base model was not trained
