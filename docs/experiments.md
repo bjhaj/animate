@@ -3,6 +3,37 @@
 One entry per experiment: question, setup, job IDs, where the outputs are, the artist's assessment, decision.
 (Sprint plan §0.1 item 6.) Newest first.
 
+## 2026-12-07 · Long take, round 1: SVI 2.0 Pro vs multi-frame vs single-frame continuation
+
+**Setup.** `docs/longtake_sprint.md`. Beggar (original photo), the approved configuration (explore, S1000 x0.25 +
+L750 x1.0, 81 frames), 3 segments x 2 seeds per approach, each candidate scored against clip 24
+(`beggar_clip24.mp4`). Jobs 3372737-40 (one A100 each, ~5 min of rendering per approach).
+Outputs: `$ANIMATE_ROOT/outputs/longtake/beggar_take_*`; side-by-sides in `~/applied_project/longtake/compare/`.
+
+**Measured (kept segments 1 / 2 / 3; clip 24: ink 7.6%, darkness 89, motion 6.7):**
+
+| | Darkness | Motion | Join jump, 1->2 / 2->3 (x a normal step) | Coloured (off-page) area |
+|---|---|---|---|---|
+| A: SVI | 87 / 87 / 87 | 2.8 / 3.5 / 4.0 | 2.5 / 1.9 | 3 / 3 / **16%** (desk revealed in seg 3, both seeds) |
+| B: 5 frames | 90 / **116 / 129** | 5.9 / 12.9 / 18.3 | 2.4 / 1.5 | 4 / 9 / 11% |
+| B: 9 frames | 90 / **120 / 133** | 5.9 / 12.7 / 17.6 | 3.2 / 1.6 | 4 / 12 / 14% |
+| C: 1 frame | 90 / 90 / 90 | 5.9 / 7.7 / 7.8 | 1.9 / 0.9 | 4 / 2 / 1% |
+
+SVI overlap check (verifies the trim): new frames 1-4 match the previous segment's last 4 frames (offsets -4..-1);
+frame 0 is not the anchor (difference 15 vs 5 to the previous segment). Dropping frames 0-4 is correct.
+
+**Artist's assessment.** SVI "was so close to being really great", but the beggar walks off the page (measured: his
+position holds within ±10 px; the view pans off the sheet onto the desk and another page in segment 3), he walks
+really slowly, and there is limited head movement. B and C: (pending).
+
+**Interpretation.** SVI carries motion across segments, including a slow camera drift, which accumulates; plain I2V
+(C) restarts from a frame each time and does not. Multi-frame conditioning (B), which the base model was not trained
+for, darkens and agitates the marks with each segment.
+
+**Decision / next.** The scoring gets an off-page term (coloured area above the reference). One time-boxed SVI
+round, one change each, 3 seeds per segment: A2 = 6 steps (official 3 + 3 schedule), A3 = SVI strength 0.7. C is
+the fallback.
+
 ## 2026-12-06 · Input preparation matters (loop tool v1-v3)
 
 The scripted loop clips looked clearly worse than the same settings run by hand in ComfyUI, although every render

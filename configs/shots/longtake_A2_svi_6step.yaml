@@ -1,0 +1,8 @@
+# A2 (Dec 7, after the first SVI take): SVI with the official example's 6-step schedule (3 high + 3 low).
+# The first SVI take walked at ~40-60% of clip 24's motion with little head movement. One change: steps 4 -> 6.
+# 3 seeds per segment so the new off-page check (desk revealed in segment 3) has alternatives.
+#   sbatch slurm/longtake.sbatch --shot configs/shots/longtake_A2_svi_6step.yaml
+extends: longtake_A_svi.yaml
+name: beggar_take_A2_svi_6step
+steps: 6
+seeds_per_segment: 3

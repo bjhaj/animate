@@ -1,0 +1,7 @@
+# A3 (Dec 7): SVI at strength 0.7 on both experts (4 steps as approved): a looser pull towards the anchor drawing,
+# for more walking speed and head movement. One change vs. A: svi_strength 1.0 -> 0.7. 3 seeds per segment.
+#   sbatch slurm/longtake.sbatch --shot configs/shots/longtake_A3_svi_s07.yaml
+extends: longtake_A_svi.yaml
+name: beggar_take_A3_svi_s07
+svi_strength: 0.7
+seeds_per_segment: 3

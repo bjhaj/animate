@@ -19,6 +19,7 @@ against a fixed reference (`reference_clip`, an approved clip; else the kept seg
   style      ink coverage and darkness vs the reference (fading and darkening both cost)
   position   horizontal position of the figure on the page vs the reference
   freeze     motion falling under 60% of the reference's
+  off_page   coloured area (desk, another sheet) beyond the reference's: the view drifting off the page
   continuity (segment 2+) the step across the join vs a normal frame step, and the change of speed there
 The lowest total is kept unless `picks: {segment: seed}` overrides it. Candidate ids carry their lineage (the kept
 seeds before them + a hash of the settings), so a changed pick or setting re-renders only what depends on it;
@@ -142,15 +143,23 @@ def ink_stats(img: np.ndarray) -> tuple[float, float, float]:
     return float(m.mean() * 100), float(d[m].mean()), float(np.nonzero(m)[1].mean() / g.shape[1])
 
 
+def coloured_area(img: np.ndarray) -> float:
+    """% of the frame that is coloured (saturation > 60): neither ink nor the warm paper. Catches the model panning
+    off the sheet onto the desk or another page (seen with SVI, Dec 7: ~16% vs ~4% for the paper alone)."""
+    return float((cv2.cvtColor(img, cv2.COLOR_RGB2HSV)[..., 1] > 60).mean() * 100)
+
+
 def clip_stats(frames: list, every: int = 4) -> dict:
-    """Ink/position averaged over every `every`-th frame; motion = median frame step (small grayscale)."""
+    """Ink/position averaged over every `every`-th frame; motion = median frame step (small grayscale);
+    page = the largest coloured area in any sampled frame (off-page content)."""
     imgs = [f if isinstance(f, np.ndarray) else read_rgb(f) for f in frames]
     st = np.array([ink_stats(im) for im in imgs[::every]])
+    page = max(coloured_area(im) for im in imgs[::every])
     small = np.stack([cv2.resize(cv2.cvtColor(im, cv2.COLOR_RGB2GRAY), _small_size(im), interpolation=cv2.INTER_AREA)
                       for im in imgs]).astype(np.float32)
     motion = float(np.median(np.abs(np.diff(small, axis=0)).mean(axis=(1, 2)))) if len(small) > 1 else 0.0
     return {"ink": round(float(st[:, 0].mean()), 3), "dark": round(float(st[:, 1].mean()), 2),
-            "cx": round(float(st[:, 2].mean()), 4), "motion": round(motion, 3)}
+            "cx": round(float(st[:, 2].mean()), 4), "motion": round(motion, 3), "page": round(page, 2)}
 
 
 def _small_size(img: np.ndarray) -> tuple[int, int]:
@@ -163,10 +172,12 @@ def score(st: dict, ref: dict | None, cont: dict | None) -> dict:
         s["style"] = round(abs(st["ink"] / max(ref["ink"], 1e-6) - 1) + abs(st["dark"] / max(ref["dark"], 1e-6) - 1), 3)
         s["position"] = round(abs(st["cx"] - ref["cx"]) / 0.1, 3)
         s["freeze"] = round(max(0.0, 0.6 - st["motion"] / max(ref["motion"], 1e-6)) * 5, 3)
+        # off the page: coloured area more than 2 points above the reference's (16% -> ~5; a hard reject in practice)
+        s["off_page"] = round(max(0.0, st.get("page", 0.0) - ref.get("page", 0.0) - 2.0) / 2.0, 3)
     else:                                   # segment 1 without a reference clip: prefer the most motion
-        s.update(style=0.0, position=0.0, freeze=round(-st["motion"], 3))
+        s.update(style=0.0, position=0.0, freeze=round(-st["motion"], 3), off_page=0.0)
     s["continuity"] = cont["cost"] if cont else 0.0
-    s["total"] = round(s["style"] + s["position"] + s["freeze"] + s["continuity"], 3)
+    s["total"] = round(s["style"] + s["position"] + s["freeze"] + s["continuity"] + s["off_page"], 3)
     return s
 
 
@@ -449,7 +460,8 @@ def run(args: argparse.Namespace) -> dict:
         lineage.append(best["seed"])
         log.info("segment %d: kept seed %d (%s) | %s", k, best["seed"], rec["picked_by"],
                  "  ".join(f"seed {c['seed']}: total {c['scores']['total']:.2f} style {c['scores']['style']:.2f} "
-                           f"cont {c['scores']['continuity']:.2f} pos {c['scores']['position']:.2f}" for c in cands))
+                           f"cont {c['scores']['continuity']:.2f} pos {c['scores']['position']:.2f} "
+                           f"page {c['scores']['off_page']:.2f}" for c in cands))
         (out_root / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False, default=str))
 
     seq, spans, joins = assemble(shot, kept)

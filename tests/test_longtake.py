@@ -189,3 +189,15 @@ def test_ink_stats_reads_marks():
     assert 1.2 < ink < 1.8 and dark > 150 and 0.25 < cx < 0.4
     # Limit (documented): solid black or very dense hatching wider than the 31 px background window counts as
     # background, so ink cover measures line marks, not filled areas.
+
+
+def test_off_page_penalty():
+    from animate.infer.longtake import clip_stats, coloured_area, score
+    paper = np.full((832, 480, 3), (200, 195, 185), np.uint8)          # warm grey paper: not 'coloured'
+    desk = paper.copy()
+    desk[:, :120] = (110, 60, 25)                                      # a brown desk strip on the left (25%)
+    assert coloured_area(paper) < 1 and 20 < coloured_area(desk) < 30
+    ref = clip_stats([paper] * 8)
+    ok = score(clip_stats([paper] * 8), ref, None)
+    bad = score(clip_stats([paper] * 4 + [desk] * 4), ref, None)
+    assert ok["off_page"] == 0 and bad["off_page"] > 5 and bad["total"] > ok["total"] + 5
