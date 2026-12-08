@@ -7,6 +7,11 @@ Two layouts are supported, detected from the titles:
     ("Sampler High" / "Sampler Low") that split the steps at `switch_frac`. Optional "Lightx2v High" /
     "Lightx2v Low" (4-step distillation LoRAs; `lightx2v: false` bypasses both) and "LoRA" (our style
     LoRA, on the LOW-noise branch only).
+  - Wan 2.2 + SVI 2.0 Pro (wan22_svi_pro.api.json, detected by "SVI High"): as Wan 2.2, but the conditioning is
+    KJNodes' WanImageToVideoSVIPro ("Image To Video"): a fixed anchor latent (the "Start Image", resized by
+    "Anchor Resize" and encoded) + the last latents of the previous segment ("Prev Latent", optional). The sampled
+    latent is saved ("Save Latent") so the next segment can continue from it.
+Several start frames (plain I2V continued from the previous segment's last frames): `set_start_frames`.
 """
 
 from __future__ import annotations
@@ -64,14 +69,32 @@ WAN22: dict[str, list[Target]] = {
     "end_image": [("End Image", "image")],
     "lightx2v_high": [("Lightx2v High", "lora_name")],
     "lightx2v_low": [("Lightx2v Low", "lora_name")],
+    # < 1 weakens the 4-step distillation (SVI + Lightx2v can slow the motion down; pair with more steps).
+    "lightx2v_strength": [("Lightx2v High", "strength_model"), ("Lightx2v Low", "strength_model")],
+}
+
+# SVI 2.0 Pro: no width/height on the conditioning node; the anchor image is resized to the clip size instead.
+WAN22_SVI: dict[str, list[Target]] = {
+    **WAN22,
+    "width": [("Anchor Resize", "width")],
+    "height": [("Anchor Resize", "height")],
+    "prev_latent": [("Prev Latent", "latent")],
+    "motion_latent_count": [("Image To Video", "motion_latent_count")],
+    "svi_strength_high": [("SVI High", "strength_model")],
+    "svi_strength_low": [("SVI Low", "strength_model")],
+    "svi_high": [("SVI High", "lora_name")],
+    "svi_low": [("SVI Low", "lora_name")],
+    "latent_prefix": [("Save Latent", "filename_prefix")],
 }
 
 LORA_TITLE = "LoRA"
 LORA2_TITLE = "LoRA 2"
 END_IMAGE_TITLE = "End Image"
+PREV_LATENT_TITLE = "Prev Latent"
+SAVE_LATENT_TITLE = "Save Latent"
 LIGHTX2V_TITLES = ("Lightx2v High", "Lightx2v Low")
 OUTPUT_TITLE = "Save Frames"
-OPTIONAL_TITLES = {LORA_TITLE, LORA2_TITLE, END_IMAGE_TITLE, *LIGHTX2V_TITLES}
+OPTIONAL_TITLES = {LORA_TITLE, LORA2_TITLE, END_IMAGE_TITLE, PREV_LATENT_TITLE, *LIGHTX2V_TITLES}
 # Back-compat alias: the Wan 2.1 map.
 PARAMS = WAN21
 
@@ -86,7 +109,10 @@ def _titles(wf: dict) -> set[str]:
 
 
 def param_map(wf: dict) -> dict[str, list[Target]]:
-    return WAN22 if "Sampler High" in _titles(wf) else WAN21
+    t = _titles(wf)
+    if "SVI High" in t:
+        return WAN22_SVI
+    return WAN22 if "Sampler High" in t else WAN21
 
 
 def load_template(path: str | Path) -> dict:
@@ -161,6 +187,15 @@ def build_prompt(template: dict, params: dict) -> dict:
         wf = bypass_node(wf, LORA2_TITLE)
     if not params.get("lora_name"):
         wf = bypass_lora(wf)
+    svi = pmap is WAN22_SVI
+    if svi and not params.get("prev_latent"):
+        # First segment: nothing to continue from, only the anchor (the official example's "Initial" step).
+        try:
+            pid, _ = node_by_title(wf, PREV_LATENT_TITLE)
+            del wf[pid]
+        except KeyError:
+            pass
+        node_by_title(wf, "Image To Video")[1]["inputs"].pop("prev_samples", None)
     if "lightx2v" in params and not params["lightx2v"]:
         for t in LIGHTX2V_TITLES:
             wf = bypass_node(wf, t)
@@ -171,7 +206,9 @@ def build_prompt(template: dict, params: dict) -> dict:
             if title not in _titles(wf):  # bypassed optional node
                 continue
             node_by_title(wf, title)[1]["inputs"][key] = value
-    if pmap is WAN22:
+    if svi and not params.get("prev_latent"):
+        node_by_title(wf, "Image To Video")[1]["inputs"]["motion_latent_count"] = 0
+    if pmap in (WAN22, WAN22_SVI):
         # Per-expert guidance (after `cfg`, which sets both): e.g. cfg_high 3.5 keeps prompt-following for the
         # motion while cfg_low 1.0 lets the low-noise style LoRA render without being pushed (Dec 5 tests).
         for key, title in (("cfg_high", "Sampler High"), ("cfg_low", "Sampler Low")):
@@ -183,4 +220,29 @@ def build_prompt(template: dict, params: dict) -> dict:
         switch = min(steps - 1, max(1, int(round(steps * frac))))
         node_by_title(wf, "Sampler High")[1]["inputs"]["end_at_step"] = switch
         node_by_title(wf, "Sampler Low")[1]["inputs"]["start_at_step"] = switch
+    return wf
+
+
+def set_start_frames(wf: dict, images: list[str]) -> dict:
+    """Condition plain Wan I2V on several consecutive frames instead of one (continuing a previous segment).
+
+    "Start Image" loads the first; one LoadImage + ImageBatch pair per further frame builds the batch that goes to
+    "Image To Video".start_image. WanImageToVideo places them at frames 0..n-1 and marks latents 0..(n-1)//4 as
+    given, so n = 1 + 4k (5, 9) fills whole latents (Wan's VAE: frame 0 alone, then 4 frames per latent).
+    """
+    wf = copy.deepcopy(wf)
+    sid, snode = node_by_title(wf, "Start Image")
+    snode["inputs"]["image"] = images[0]
+    if len(images) == 1:
+        return wf
+    nxt = max(int(k) for k in wf if k.isdigit()) + 1
+    src = [sid, 0]
+    for k, name in enumerate(images[1:], 2):
+        lid, bid = str(nxt), str(nxt + 1)
+        nxt += 2
+        wf[lid] = {"class_type": "LoadImage", "inputs": {"image": name}, "_meta": {"title": f"Start Image {k}"}}
+        wf[bid] = {"class_type": "ImageBatch", "inputs": {"image1": src, "image2": [lid, 0]},
+                   "_meta": {"title": f"Start Batch {k}"}}
+        src = [bid, 0]
+    node_by_title(wf, "Image To Video")[1]["inputs"]["start_image"] = src
     return wf

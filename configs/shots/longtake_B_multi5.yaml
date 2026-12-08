@@ -1,0 +1,7 @@
+# B: plain Wan I2V continued from the previous segment's last 5 frames (= 2 whole VAE latents). No new adapters.
+# New frames 0-4 re-create the 5 context frames -> the new segment is used from frame 5.
+#   sbatch slurm/longtake.sbatch --shot configs/shots/longtake_B_multi5.yaml
+extends: longtake_base.yaml
+name: beggar_take_B_multi5
+method: multi
+context_frames: 5

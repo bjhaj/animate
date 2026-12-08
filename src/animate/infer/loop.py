@@ -21,7 +21,7 @@ standing pose never appears; each clip still starts from the clean drawing, so d
 Shot YAML:
     name: beggar_loop
     image: /scratch/.../sweep_inputs/IMG_3429.jpg
-    prep: comfy                 # comfy = centre-crop + resize, colour kept (what ComfyUI does; default)
+    prep: comfy                 # comfy = the original photo, ComfyUI crops + resizes it itself (default)
                                 # clean = like the training data (cleaned, white paper); fit = whole photo, padded
     clips: 8                    # 2-9 (orders are searched exhaustively)
     seed: 1
@@ -30,7 +30,7 @@ Shot YAML:
     lora: {name: ..., strength: 0.25}
     lora2: {name: ..., strength: 1.0}
     mode: explore
-    bridge_length: 17           # 4n+1
+    bridge_length: 33           # 4n+1; 17 came out washed out and morphing (Dec 6), 33 looked natural by hand
     bridge_prompt: <optional; default = the walk prompt of the clip it leaves>
     in_range: [10, 30]          # where a clip may be entered (frames): after the standing start
     out_frac: 0.3               # where a clip may be left: its last 30%
@@ -51,6 +51,7 @@ import copy
 import itertools
 import json
 import logging
+import shutil
 from pathlib import Path
 
 import cv2
@@ -61,7 +62,7 @@ from animate.common.config import load_config
 from animate.common.images import read_gray, read_rgb
 from animate.common.video import write_video
 from animate.infer import run_batch
-from animate.infer.ab_test import full_prompt, parse_size, prepare_image, prepare_like_comfy
+from animate.infer.ab_test import full_prompt, parse_size, prepare_image
 
 log = logging.getLogger("loop")
 FLF_WORKFLOW = "comfy/workflows/wan22_flf2v.api.json"
@@ -71,7 +72,7 @@ MAX_CLIPS = 9               # (N-1)! orders: 40320 at 9
 
 def load_shot(path: str | Path) -> dict:
     s = yaml.safe_load(Path(path).read_text())
-    defaults = {"prep": "comfy", "clips": 8, "seed": 1, "length": 81, "bridge_length": 17, "mode": "explore",
+    defaults = {"prep": "comfy", "clips": 8, "seed": 1, "length": 81, "bridge_length": 33, "mode": "explore",
                 "repeat": 3, "in_range": [10, 30], "out_frac": 0.3, "window": 2, "cut_factor": 0.5, "orders": 3}
     for k, v in defaults.items():
         s.setdefault(k, v)
@@ -192,8 +193,9 @@ def _walk(k: int) -> str:
     return f"walk{k + 1:02d}"
 
 
-def _bridge(a: int, b: int) -> str:
-    return f"bridge_{a + 1:02d}_{b + 1:02d}"
+def _bridge(a: int, b: int, length: int) -> str:
+    # the length is in the name: changing bridge_length re-renders bridges instead of re-using old ones
+    return f"bridge_{a + 1:02d}_{b + 1:02d}_f{length}"
 
 
 class _Frames:
@@ -211,15 +213,16 @@ class _Frames:
         return read_rgb(self.files[i % len(self.files)])
 
 
-def assemble(out_root: Path, segs: list[dict]) -> tuple[list[Path], list[dict]]:
+def assemble(out_root: Path, segs: list[dict], bridge_length: int) -> tuple[list[Path], list[dict]]:
     seq, spans = [], []
     for s in segs:
         w = _frames(out_root / _walk(s["clip"]))[s["start"]:s["end"] + 1]
         spans.append({"part": _walk(s["clip"]), "frames": f"{s['start']}-{s['end']}", "at": len(seq)})
         seq += w
         if s["join"] == "bridge":
-            b = _frames(out_root / _bridge(s["clip"], s["next"]))[1:-1]   # its ends = the two cut frames
-            spans.append({"part": _bridge(s["clip"], s["next"]), "frames": f"1-{len(b)}", "at": len(seq)})
+            name = _bridge(s["clip"], s["next"], bridge_length)
+            b = _frames(out_root / name)[1:-1]   # its ends = the two cut frames
+            spans.append({"part": name, "frames": f"1-{len(b)}", "at": len(seq)})
             seq += b
     return seq, spans
 
@@ -238,10 +241,13 @@ def run(args: argparse.Namespace) -> dict:
     def prompt_of(p: str) -> str:
         return full_prompt(p, trigger)
 
-    drawing = out_root / "drawing.png"
+    # prep comfy: hand ComfyUI the original photo, so WanImageToVideo does its own centre-crop + resize, exactly
+    # as in the hand runs. Pre-resizing it here (Dec 6, v2) gave a much softer input (sharpness 3150 vs 6800) and
+    # visibly weaker clips.
+    drawing = out_root / ("drawing" + (src.suffix.lower() if shot["prep"] == "comfy" else ".png"))
     if not args.plan_only or not drawing.exists():
         if shot["prep"] == "comfy":
-            prepare_like_comfy(src, size, drawing)
+            shutil.copyfile(src, drawing)
         else:
             prepare_image(src, size, shot["prep"] == "clean", drawing)
     walks = walk_jobs(shot, drawing, size, prompt_of, mode_cfg)
@@ -277,7 +283,7 @@ def run(args: argparse.Namespace) -> dict:
     bjobs = []
     for a, b in need:
         _, i, j = joins[(a, b)]
-        bjobs.append({"id": _bridge(a, b), "image": str(files[a][i]), "end_image": str(files[b][j]),
+        bjobs.append({"id": _bridge(a, b, int(shot["bridge_length"])), "image": str(files[a][i]), "end_image": str(files[b][j]),
                       "prompt": prompt_of(shot.get("bridge_prompt") or shot["prompts"][a % len(shot["prompts"])]),
                       "prompt_template": "{prompt}", "seed": int(shot["seed"]) + 1000 + 10 * a + b,
                       "width": size[0], "height": size[1], "length": int(shot["bridge_length"]),
@@ -289,7 +295,7 @@ def run(args: argparse.Namespace) -> dict:
     # 5. One cycle per kept order.
     fps = float(cfg["defaults"]["fps"])
     for r, p in enumerate(plans, 1):
-        seq, spans = assemble(out_root, p["segments"])
+        seq, spans = assemble(out_root, p["segments"], int(shot["bridge_length"]))
         p.update(frames=len(seq), seconds=round(len(seq) / fps, 1), spans=spans)
         write_video(out_root / f"cycle_order{r}.mp4", _Frames(seq), fps=fps, crf=14)
         if r == 1 and int(shot["repeat"]) > 1:

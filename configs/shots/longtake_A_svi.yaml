@@ -1,0 +1,13 @@
+# A: SVI 2.0 Pro. Fixed anchor = the drawing; each segment continues from the last latent of the previous one.
+# SVI Pro LoRAs at 1.0 on both experts, stacked after Lightx2v (low: Lightx2v -> SVI -> S -> L).
+# Needs: bash slurm/setup_svi.sh (KJNodes + LoRAs). Join: new frame 0 = anchor and frames 1-4 repeat the previous
+# segment's last 4 -> used from frame 5 (checked per candidate: overlap_check in manifest.json).
+#   sbatch slurm/longtake.sbatch --shot configs/shots/longtake_A_svi.yaml
+extends: longtake_base.yaml
+name: beggar_take_A_svi
+method: svi
+motion_latent_count: 1
+svi_strength: 1.0
+# If he keeps returning to the standing pose: anchor a mid-stride frame instead (a new name keeps both runs), e.g.
+#   anchor: /scratch/bjhaj/animate/sweep_inputs/beggar_midstride.png
+# If the motion turns slow: try steps: 6 (3 high + 3 low, as in the official SVI example) or lightx2v_strength: 0.8.

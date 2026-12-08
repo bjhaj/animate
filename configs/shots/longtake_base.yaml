@@ -1,0 +1,26 @@
+# Long-take sprint (Dec 7, docs/longtake_sprint.md): settings shared by approaches A/B/C. The approved configuration:
+# the original photo (ComfyUI crops + resizes it), 480x832, 81 frames @ 16 fps, explore mode (Lightx2v 4 steps,
+# cfg 1), S at 0.25 + L (step 750, the hand tests) at 1.0, the artist's walking prompt unchanged.
+image: /scratch/bjhaj/animate/sweep_inputs/IMG_3429.jpg
+width: 480
+height: 832
+length: 81
+mode: explore
+lora: {name: wan22_lo_r32/wan22_lo_r32-step00001000.safetensors, strength: 0.25}
+lora2: {name: wan22_L_ink_r16/wan22_L_ink_r16-step00000750.safetensors, strength: 1.0}
+segments: 3               # first pass; extend the chosen approach with --segments (6 = ~30 s, 18 = ~90 s)
+seeds_per_segment: 2
+first_seed: 1
+# Fixed reference for scoring style/position/motion: the approved hand clip (wan22_00024, "firsttoendbeggar").
+# If the file is missing, the kept segment 1 is used instead (logged in manifest.json).
+reference_clip: /scratch/bjhaj/animate/sweep_inputs/beggar_clip24.mp4
+join: cut
+prompts:
+  - >-
+    baazink style, black ink drawing on white paper. A hunched old beggar shuffles slowly toward the left of the
+    frame, leaning on his walking stick with each step. He holds a small bowl out steadily in front of him in his
+    right hand. His head stays turned toward the left, looking ahead in the direction he walks with weary, hopeful
+    eyes, with only a couple of brief, slight glances back toward the right before turning forward again. His body
+    sways with his uneven, limping steps, the cane planting and lifting in rhythm. His shadow on the ground moves
+    with him. Shadows on his face shift as he turns his head. Lines shift as he moves. Locked-off shot, no zoom, no
+    pan. Slow, labored, melancholic motion.

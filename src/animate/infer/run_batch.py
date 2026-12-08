@@ -24,7 +24,14 @@ from animate.common.images import read_rgb
 from animate.common.jsonl import read_jsonl, write_json
 from animate.common.video import write_video
 from animate.infer.comfy_client import ComfyClient, ComfyError
-from animate.infer.workflow import OUTPUT_TITLE, build_prompt, load_template, node_by_title
+from animate.infer.workflow import (
+    OUTPUT_TITLE,
+    SAVE_LATENT_TITLE,
+    build_prompt,
+    load_template,
+    node_by_title,
+    set_start_frames,
+)
 
 log = logging.getLogger("run_batch")
 _SAFE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -57,16 +64,24 @@ def run_job(client: ComfyClient, template: dict, job: dict, cfg: dict, out_dir: 
     p = resolve_job(job, cfg)
     uploaded = client.upload_image(p["image"])
     end = client.upload_image(p["end_image"]) if p.get("end_image") else None
+    # Long takes: more start frames (plain I2V continued from several frames) and/or the previous segment's latent
+    # (SVI). Uploads go to ComfyUI's input folder, shared by all jobs on /scratch: give them unique file names.
+    more = [client.upload_image(f) for f in (p.get("context_images") or [])[1:]]
+    prev = client.upload_image(p["prev_latent"]) if p.get("prev_latent") else None
     jid = safe_id(job["id"])
     # build_prompt ignores keys the workflow layout doesn't use, so pass everything resolved.
     wf = build_prompt(template, {
         **p,
         "image": uploaded,
         "end_image": end,
+        "prev_latent": prev,
         "prompt": p["prompt_text"],
         "negative": p["negative"],
         "filename_prefix": f"animate/{safe_id(batch)}/{jid}/frame",
+        "latent_prefix": f"animate/{safe_id(batch)}/{jid}/latent",
     })
+    if more:
+        wf = set_start_frames(wf, [uploaded, *more])
     prompt_id = client.queue(wf)
     hist = client.wait(prompt_id, timeout=timeout)
     save_id, _ = node_by_title(wf, OUTPUT_TITLE)
@@ -78,6 +93,12 @@ def run_job(client: ComfyClient, template: dict, job: dict, cfg: dict, out_dir: 
         client.download(f, frames_dir / f"{i:05d}.png")
     frames = [read_rgb(frames_dir / f"{i:05d}.png") for i in range(len(files))]
     write_video(out_dir / "clip.mp4", frames, fps=float(p["fps"]), crf=14)
+    if SAVE_LATENT_TITLE in {n.get("_meta", {}).get("title") for n in wf.values()}:
+        lat = client.output_files(hist, node_by_title(wf, SAVE_LATENT_TITLE)[0])
+        if not lat:
+            raise ComfyError("workflow finished but saved no latent")
+        # Unique name (batch + job): the next segment uploads it into ComfyUI's input folder, shared by all jobs.
+        client.download(lat[0], out_dir / f"{safe_id(batch)}-{jid}.latent")
     record = {**job, "status": "ok", "prompt_id": prompt_id, "n_frames": len(files),
               "resolved": {k: v for k, v in p.items() if k not in ("prompt_template",)},
               "elapsed_s": round(time.time() - t0, 1)}

@@ -1,0 +1,7 @@
+# C (fallback): our existing single-frame continuation. The handoff frame is chosen in the previous segment's last
+# 12 frames (the one with the most motion: mid-stride, not a pause); the new segment is used from frame 1.
+#   sbatch slurm/longtake.sbatch --shot configs/shots/longtake_C_single.yaml
+extends: longtake_base.yaml
+name: beggar_take_C_single
+method: single
+handoff_window: 12

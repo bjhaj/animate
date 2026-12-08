@@ -50,8 +50,9 @@ def parse_size(spec: str, img_shape: tuple[int, int]) -> tuple[int, int]:
 
 
 def prepare_like_comfy(src: Path, size: tuple[int, int], out: Path) -> Path:
-    """What ComfyUI's WanImageToVideo does with a photo: centre-crop to the target aspect, resize, keep colour.
-    (Fitting the whole photo instead shrinks the figure and adds paper bands and page edges; Dec 6 loop run.)"""
+    """Approximates ComfyUI's WanImageToVideo on a photo: centre-crop to the target aspect, bilinear resize WITHOUT
+    smoothing (torch interpolate, antialias off), colour kept. A smoothing resize (INTER_AREA) softened the lines a lot
+    (sharpness 3150 vs 6800, Dec 6). Where possible, hand ComfyUI the original photo instead (loop.py prep: comfy)."""
     img = read_rgb(src)
     W, H = size
     h, w = img.shape[:2]
@@ -62,7 +63,7 @@ def prepare_like_comfy(src: Path, size: tuple[int, int], out: Path) -> Path:
         ch = int(round(w * H / W))
         img = img[(h - ch) // 2:(h - ch) // 2 + ch]
     import cv2
-    img = cv2.resize(img, (W, H), interpolation=cv2.INTER_AREA)
+    img = cv2.resize(img, (W, H), interpolation=cv2.INTER_LINEAR)
     write_rgb(out, img)
     return out
 

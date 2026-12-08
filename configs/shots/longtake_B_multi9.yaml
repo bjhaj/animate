@@ -1,0 +1,6 @@
+# B, longer context: the last 9 frames (= 3 whole VAE latents): more of the stride's motion, less new per segment.
+#   sbatch slurm/longtake.sbatch --shot configs/shots/longtake_B_multi9.yaml
+extends: longtake_base.yaml
+name: beggar_take_B_multi9
+method: multi
+context_frames: 9

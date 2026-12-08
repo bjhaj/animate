@@ -37,6 +37,11 @@ class ComfyClient:
             time.sleep(poll)
         raise ComfyError(f"ComfyUI at {self.server} not ready after {max_wait}s: {last}")
 
+    def has_node(self, class_type: str) -> bool:
+        """Is this node type installed (custom nodes load at startup; a missing pack fails here, not mid-run)?"""
+        r = self.session.get(self._url(f"/object_info/{class_type}"), timeout=self.timeout)
+        return r.ok and class_type in (r.json() or {})
+
     def upload_image(self, path: str | Path, subfolder: str = "animate") -> str:
         path = Path(path)
         with open(path, "rb") as f:

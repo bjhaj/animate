@@ -13,7 +13,8 @@ import numpy as np
 
 
 class MockComfy:
-    def __init__(self, fail_prompts: int = 0):
+    def __init__(self, fail_prompts: int = 0, missing_nodes: tuple = ()):
+        self.missing_nodes = set(missing_nodes)
         self.prompts: dict[str, dict] = {}
         self.files: dict[str, bytes] = {}
         self.history: dict[str, dict] = {}
@@ -37,6 +38,9 @@ class MockComfy:
                 u = urlparse(self.path)
                 if u.path == "/system_stats":
                     return self._json({"system": {}})
+                if u.path.startswith("/object_info/"):
+                    cls = u.path.split("/")[-1]
+                    return self._json({} if cls in srv.missing_nodes else {cls: {"input": {}}})
                 if u.path.startswith("/history/"):
                     pid = u.path.split("/")[-1]
                     return self._json({pid: srv.history[pid]} if pid in srv.history else {})
@@ -85,7 +89,8 @@ class MockComfy:
         except KeyError:  # official template (replay): find it by class
             i2v = next(n for n in prompt.values() if n["class_type"] == "WanImageToVideo")
         sid, save = self._node(prompt, "Save Frames")
-        w, h, n = i2v["inputs"]["width"], i2v["inputs"]["height"], i2v["inputs"]["length"]
+        size = i2v["inputs"] if "width" in i2v["inputs"] else self._node(prompt, "Anchor Resize")[1]["inputs"]  # SVI
+        w, h, n = size["width"], size["height"], i2v["inputs"]["length"]
         n = n if isinstance(n, int) else 9  # a link (template's duration*fps expression)
         prefix = save["inputs"]["filename_prefix"]
         sub, base = prefix.rsplit("/", 1)
@@ -96,7 +101,15 @@ class MockComfy:
             name = f"{base}_{t + 1:05d}_.png"
             self.files[f"{sub}/{name}"] = cv2.imencode(".png", img)[1].tobytes()
             files.append({"filename": name, "subfolder": sub, "type": "output"})
-        self.history[pid] = {"outputs": {sid: {"images": files}},
+        outputs = {sid: {"images": files}}
+        latent = [(nid, nd) for nid, nd in prompt.items() if nd["class_type"] == "SaveLatent"]
+        if latent:
+            lid, lnode = latent[0]
+            lsub, lbase = lnode["inputs"]["filename_prefix"].rsplit("/", 1)
+            name = f"{lbase}_00001_.latent"
+            self.files[f"{lsub}/{name}"] = b"fake latent"
+            outputs[lid] = {"latents": [{"filename": name, "subfolder": lsub, "type": "output"}]}
+        self.history[pid] = {"outputs": outputs,
                              "status": {"status_str": "success", "completed": True, "messages": []}}
 
     def __enter__(self):

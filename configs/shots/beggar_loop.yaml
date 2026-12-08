@@ -3,9 +3,9 @@
 # (prep: comfy), S1000 at 0.25 + L at 1.0, the artist's prompt unchanged.
 #   sbatch slurm/loop.sbatch --shot configs/shots/beggar_loop.yaml
 # Then pick by eye among cycle_order1/2/3.mp4 (the 3 best clip orders).
-name: beggar_loop_v2        # v1 (Dec 6) started from a shrunken, padded photo
+name: beggar_loop_v3        # v2 started from a softened copy of the photo; v3 hands ComfyUI the original
 image: /scratch/bjhaj/animate/sweep_inputs/IMG_3429.jpg
-prep: comfy                 # centre-crop + resize, colour kept: same input as the ComfyUI hand tests
+prep: comfy                 # the original photo; ComfyUI crops + resizes it, exactly as in the hand tests
 clips: 8
 seed: 1
 length: 81
@@ -15,12 +15,13 @@ lora: {name: wan22_lo_r32/wan22_lo_r32-step00001000.safetensors, strength: 0.25}
 #   wan22_L_ink_r16/wan22_L_ink_r16.safetensors
 lora2: {name: wan22_L_ink_r16/wan22_L_ink_r16-step00000750.safetensors, strength: 1.0}
 # Joins: enter each clip once he is moving (frames 10-30), leave it in its last 30%, match 3 frames of motion,
-# cut directly if the jump is under half a normal frame step, otherwise a 17-frame bridge between the two frames.
+# cut directly if the jump is under half a normal frame step, otherwise a 33-frame bridge between the two frames
+# (17-frame bridges came out washed out and morphing, Dec 6; 33 looked natural in the hand test).
 in_range: [10, 30]
 out_frac: 0.3
 window: 2
 cut_factor: 0.5
-bridge_length: 17
+bridge_length: 33
 orders: 3
 repeat: 3
 prompts:

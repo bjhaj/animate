@@ -3,6 +3,17 @@
 One entry per experiment: question, setup, job IDs, where the outputs are, the artist's assessment, decision.
 (Sprint plan §0.1 item 6.) Newest first.
 
+## 2026-12-06 · Input preparation matters (loop tool v1-v3)
+
+The scripted loop clips looked clearly worse than the same settings run by hand in ComfyUI, although every render
+setting (LoRAs and strengths, steps, cfg, shift, Lightx2v, prompt, negative, size) was identical. Cause: the
+starting image. v1 fitted the whole photo onto a white canvas (smaller figure, paper bands, page edge, grey);
+v2 centre-cropped like ComfyUI but resized with a smoothing filter, which halved the line sharpness of the input
+(Laplacian variance 3150 vs 6800 for ComfyUI's bilinear resize; frame 0 of the clips 1776 vs 2765). v3 hands
+ComfyUI the original photo, so the input is identical to the hand runs. Note: the earlier sweeps (`style_diag`,
+`strength_explore`) used the cleaned, smoothly resized drawing: their comparisons between variants are fair, but
+their absolute quality is below what the same settings give from the original photo.
+
 ## 2026-12-05 (evening) · First hand tests of L (Blender LoRA), preliminary
 
 **Setup.** ComfyUI by hand, explore mode (`wan22_i2v.api.json`: Lightx2v 4-step, cfg 1), beggar drawing (IMG_3429),
