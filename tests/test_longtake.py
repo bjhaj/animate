@@ -221,3 +221,11 @@ def test_longtake_prompt_per_segment(root, tmp_path):
     assert ["looks back" in p for _, p in sent] == [False, True, False, False]
     assert ["looks up" in p for _, p in sent] == [False, False, True, False]      # segment 4 cycles to prompt 1
     assert [s["prompt"] for s in man["segments"]] == [1, 2, 3, 1]
+
+
+def test_svi_strength_per_expert():
+    from animate.infer.longtake import base_job
+    shot = {"method": "svi", "svi_strength": 1.0, "svi_strength_low": 0.5, "motion_latent_count": 1, "width": 480,
+            "height": 832, "length": 81, "lora": None, "lora2": None}
+    job = base_job(shot, {}, "p")
+    assert job["svi_strength_high"] == 1.0 and job["svi_strength_low"] == 0.5

@@ -1,0 +1,21 @@
+# A7a (Dec 8): does SVI's LOW-noise adapter calm the marks? The artist: lines don't shift as much as they should.
+# Line texture is rendered by the low-noise expert (where S and L sit); SVI's low-noise adapter, trained for temporal
+# consistency on ordinary video, may suppress L's redrawn marks, while the high-noise one carries continuity and the
+# anchor. Change vs. A5: SVI 1.0 high / 0.5 low (A3 lowered BOTH to 0.7 and drifted). Plus "cane" -> "stick".
+# Built on A5, not A6: Lightx2v 0.5 on the high-noise expert (A6, A6h) stopped the walk and added drift (Dec 8).
+#   sbatch slurm/longtake.sbatch --shot configs/shots/longtake_A7a_svi_lo05.yaml
+extends: longtake_A5_svi_v2crop.yaml
+name: beggar_take_A7a_svi_lo05
+svi_strength_high: 1.0
+svi_strength_low: 0.5
+prompts:
+  # the artist's prompt with "cane" -> "stick" (Dec 8): from segment 2 on, A5 turned the straight staff into a
+  # crook-handled cane in all 6 candidates; SVI follows the text strongly
+  - >-
+    baazink style, black ink drawing on white paper. A hunched old beggar shuffles slowly toward the left of the
+    frame, leaning on his walking stick with each step. He holds a small bowl out steadily in front of him in his
+    right hand. His head stays turned toward the left, looking ahead in the direction he walks with weary, hopeful
+    eyes, with only a couple of brief, slight glances back toward the right before turning forward again. His body
+    sways with his uneven, limping steps, the stick planting and lifting in rhythm. His shadow on the ground moves
+    with him. Shadows on his face shift as he turns his head. Lines shift as he moves. Locked-off shot, no zoom, no
+    pan. Slow, labored, melancholic motion.

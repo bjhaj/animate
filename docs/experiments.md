@@ -3,6 +3,26 @@
 One entry per experiment: question, setup, job IDs, where the outputs are, the artist's assessment, decision.
 (Sprint plan §0.1 item 6.) Newest first.
 
+## 2026-12-08 · Long take, round 2: SVI fixes (A2-A6h)
+
+All SVI, 3 segments x 3 seeds, scored against clip 24. Kept segments 1 / 2 / 3:
+
+| Run | Change | Motion (clip 24: 6.7) | Darkness (89) | Artist |
+|---|---|---|---|---|
+| A2 | 6 steps (official 3+3) | 4.3 / 4.6 / 4.9 | 89 / 91 / 87 | No drift, but an easel / studio appears at the left edge (segment 3, all 3 seeds: 13-60 px strip) |
+| A3 | SVI 0.7 on both experts (4 steps) | 4.2 / 6.3 / 8.3 | 83 / 102 / 105 | Lots of style drift |
+| C x6 | single-frame, 6 segments | 5.9 ... 8.0 | 90 ... 93 | Style drift: by segments 3-6 hatching thins, masses fade, lines turn into smooth comic outlines (ink metrics barely move: they miss the change in character) |
+| A5 | A2 on the re-cropped photo (sketchbook rings removed by the artist; exact 9:16 around the drawing so the bowl isn't sliced) | 4.2 / 4.9 / 6.7 | 90 / 95 / 96 | Lines don't shift as much as they should. Measured: 0 px off-page strip in all 9 candidates; the straight staff becomes a crook-handled cane from segment 2 (all 6 candidates) |
+| A6 | A5 + Lightx2v 0.5 on the high-noise expert (SVI authors' fix) | 4.2 / 5.4 / 4.7 | 90 / 97 / 98 | Doesn't walk; a lot more style drift |
+| A6h | A6 + head-turn prompts for segments 2, 3 | 4.2 / 6.2 / 4.2 | 90 / 95 / 99 | Doesn't walk; a lot more style drift |
+
+**Conclusions.** The off-page drift came from the input (rings and/or the bowl touching the frame edge), not from SVI
+itself. The SVI authors' Lightx2v fix does not transfer to this setup; Lightx2v stays at 1.0. SVI's anchor prevents
+the drift that single-frame chaining (C) shows, at the cost of calmer marks.
+
+**Next.** A7a (A5 + SVI 0.5 on the low-noise expert only) and A7b (A5 + L at 1.5), both with "cane" -> "stick" in the
+prompt.
+
 ## 2026-12-07 · Long take, round 1: SVI 2.0 Pro vs multi-frame vs single-frame continuation
 
 **Setup.** `docs/longtake_sprint.md`. Beggar (original photo), the approved configuration (explore, S1000 x0.25 +

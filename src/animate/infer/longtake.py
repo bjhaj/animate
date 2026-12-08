@@ -218,7 +218,8 @@ def pick_handoff(small: np.ndarray, window: int, n_ctx: int) -> int:
 # ---- ids, jobs ----
 
 def _sig(shot: dict, mode_cfg: dict) -> str:
-    keys = ("method", "context_frames", "motion_latent_count", "svi_strength", "svi_high", "svi_low", "anchor",
+    keys = ("method", "context_frames", "motion_latent_count", "svi_strength", "svi_strength_high", "svi_strength_low",
+            "svi_high", "svi_low", "anchor",
             "length", "width", "height", "handoff_window", "lora", "lora2", "prompts", "image")
     return json.dumps({**{k: shot.get(k) for k in keys}, **mode_cfg}, sort_keys=True, default=str)
 
@@ -239,7 +240,10 @@ def base_job(shot: dict, mode_cfg: dict, prompt: str) -> dict:
     job = {"prompt": prompt, "prompt_template": "{prompt}", "width": int(shot["width"]), "height": int(shot["height"]),
            "length": int(shot["length"]), **mode_cfg, **_lora_fields(shot)}
     if shot["method"] == "svi":
-        job["svi_strength_high"] = job["svi_strength_low"] = float(shot["svi_strength"])
+        # svi_strength sets both experts; svi_strength_high / svi_strength_low override one each.
+        for side in ("high", "low"):
+            v = shot.get(f"svi_strength_{side}")
+            job[f"svi_strength_{side}"] = float(v if v is not None else shot["svi_strength"])
         job["motion_latent_count"] = int(shot["motion_latent_count"])
         for key in ("svi_high", "svi_low"):
             if shot.get(key):

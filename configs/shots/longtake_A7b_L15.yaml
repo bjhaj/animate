@@ -1,0 +1,18 @@
+# A7b (Dec 8): is L outweighed? Two more adapters (Lightx2v, SVI) now share the low-noise expert with S and L.
+# Change vs. A5: L (step 750) at 1.5 instead of 1.0. Plus "cane" -> "stick".
+# Built on A5, not A6: Lightx2v 0.5 on the high-noise expert (A6, A6h) stopped the walk and added drift (Dec 8).
+#   sbatch slurm/longtake.sbatch --shot configs/shots/longtake_A7b_L15.yaml
+extends: longtake_A5_svi_v2crop.yaml
+name: beggar_take_A7b_L15
+lora2: {name: wan22_L_ink_r16/wan22_L_ink_r16-step00000750.safetensors, strength: 1.5}
+prompts:
+  # the artist's prompt with "cane" -> "stick" (Dec 8): from segment 2 on, A5 turned the straight staff into a
+  # crook-handled cane in all 6 candidates; SVI follows the text strongly
+  - >-
+    baazink style, black ink drawing on white paper. A hunched old beggar shuffles slowly toward the left of the
+    frame, leaning on his walking stick with each step. He holds a small bowl out steadily in front of him in his
+    right hand. His head stays turned toward the left, looking ahead in the direction he walks with weary, hopeful
+    eyes, with only a couple of brief, slight glances back toward the right before turning forward again. His body
+    sways with his uneven, limping steps, the stick planting and lifting in rhythm. His shadow on the ground moves
+    with him. Shadows on his face shift as he turns his head. Lines shift as he moves. Locked-off shot, no zoom, no
+    pan. Slow, labored, melancholic motion.
