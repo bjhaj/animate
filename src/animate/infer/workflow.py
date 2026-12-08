@@ -214,6 +214,11 @@ def build_prompt(template: dict, params: dict) -> dict:
         for key, title in (("cfg_high", "Sampler High"), ("cfg_low", "Sampler Low")):
             if params.get(key) is not None:
                 node_by_title(wf, title)[1]["inputs"]["cfg"] = float(params[key])
+        # Per-expert Lightx2v strength (after `lightx2v_strength`, which sets both). SVI's authors: 0.5 on the
+        # high-noise expert, 1.0 on the low-noise one, against slow motion and the reference pose reappearing.
+        for key, title in (("lightx2v_strength_high", "Lightx2v High"), ("lightx2v_strength_low", "Lightx2v Low")):
+            if params.get(key) is not None and title in _titles(wf):
+                node_by_title(wf, title)[1]["inputs"]["strength_model"] = float(params[key])
         # High-noise expert does the first part of the schedule, low-noise finishes it.
         steps = int(node_by_title(wf, "Sampler High")[1]["inputs"]["steps"])
         frac = float(params.get("switch_frac") or 0.5)

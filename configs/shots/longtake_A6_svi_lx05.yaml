@@ -1,0 +1,8 @@
+# A6 (Dec 8): A5 (SVI, 6 steps, re-cropped photo, 3 seeds per segment) + Lightx2v at 0.5 on the HIGH-noise expert
+# only (low-noise stays 1.0). SVI's authors (docs/svi/comfyui.md, svi_wan22 branch): Lightx2v at 1.0 conflicts with
+# SVI (weaker motion and prompt-following, the reference pose reappearing); 0.5 on the high-noise stage is their fix.
+# One change vs. A5. Same prompt for every segment.
+#   sbatch slurm/longtake.sbatch --shot configs/shots/longtake_A6_svi_lx05.yaml
+extends: longtake_A5_svi_v2crop.yaml
+name: beggar_take_A6_svi_lx05
+lightx2v_strength_high: 0.5

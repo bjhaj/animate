@@ -201,3 +201,23 @@ def test_off_page_penalty():
     ok = score(clip_stats([paper] * 8), ref, None)
     bad = score(clip_stats([paper] * 4 + [desk] * 4), ref, None)
     assert ok["off_page"] == 0 and bad["off_page"] > 5 and bad["total"] > ok["total"] + 5
+
+
+def test_lightx2v_per_expert_strength():
+    wf = build_prompt(load_template(SVI), {"image": "a.png", "prompt": "p", "width": 480, "height": 832,
+                                           "lightx2v_strength": 0.8, "lightx2v_strength_high": 0.5})
+    t = _t(wf)
+    assert t["Lightx2v High"][1]["inputs"]["strength_model"] == 0.5
+    assert t["Lightx2v Low"][1]["inputs"]["strength_model"] == 0.8
+
+
+def test_longtake_prompt_per_segment(root, tmp_path):
+    shot = _shot(tmp_path, _drawing(tmp_path), name="t_prompts", method="svi", segments=4, seeds_per_segment=1,
+                 prompts=["walks on", "walks on, looks back", "walks on, looks up"])
+    with MockComfy() as mc:
+        man = _run(shot, mc.url)
+        sent = sorted((_t(p)["Sampler High"][1]["inputs"]["noise_seed"], _t(p)["Positive Prompt"][1]["inputs"]["text"])
+                      for p in mc.prompts.values())
+    assert ["looks back" in p for _, p in sent] == [False, True, False, False]
+    assert ["looks up" in p for _, p in sent] == [False, False, True, False]      # segment 4 cycles to prompt 1
+    assert [s["prompt"] for s in man["segments"]] == [1, 2, 3, 1]

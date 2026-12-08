@@ -62,7 +62,8 @@ from animate.infer.loop import _frames, _lora_fields, small_frames, typical_step
 log = logging.getLogger("longtake")
 WORKFLOWS = {"single": "comfy/workflows/wan22_i2v.api.json", "multi": "comfy/workflows/wan22_i2v.api.json",
              "svi": "comfy/workflows/wan22_svi_pro.api.json"}
-OVERRIDES = ("steps", "switch_frac", "cfg", "shift", "lightx2v", "lightx2v_strength")
+OVERRIDES = ("steps", "switch_frac", "cfg", "shift", "lightx2v", "lightx2v_strength", "lightx2v_strength_high",
+             "lightx2v_strength_low")
 DEFAULTS = {"method": "single", "context_frames": 1, "segments": 3, "seeds_per_segment": 2, "first_seed": 1,
             "length": 81, "mode": "explore", "width": 480, "height": 832, "handoff_window": 1, "start_trim": 1,
             "join": "cut", "motion_latent_count": 1, "svi_strength": 1.0, "svi_trim": None, "anchor": None,
@@ -336,7 +337,8 @@ def run(args: argparse.Namespace) -> dict:
     wcfg["comfy"]["workflow"] = WORKFLOWS[method]
     size = (int(shot["width"]), int(shot["height"]))
     fps = float(cfg["defaults"]["fps"])
-    prompt = full_prompt(shot["prompts"][0], cfg.get("trigger", ""))
+    # One prompt per segment, cycling (SVI's "prompt stream"); a single prompt = the same for every segment.
+    seg_prompts = [full_prompt(p, cfg.get("trigger", "")) for p in shot["prompts"]]
     sig = _sig(shot, mode_cfg)
 
     if args.dry_run:
@@ -376,13 +378,13 @@ def run(args: argparse.Namespace) -> dict:
         if not client.has_node("WanImageToVideoSVIPro"):
             raise SystemExit("ComfyUI has no WanImageToVideoSVIPro node: install KJNodes (bash slurm/setup_svi.sh)")
 
-    manifest = {"shot": shot, "settings": mode_cfg, "workflow": WORKFLOWS[method], "prompt": prompt,
+    manifest = {"shot": shot, "settings": mode_cfg, "workflow": WORKFLOWS[method], "prompts": seg_prompts,
                 "reference": {"source": ref_note, **(ref or {})}, "segments": []}
     kept: list[dict] = []
     lineage: list[int] = []
     for k in range(1, int(shot["segments"]) + 1):
-        job0 = base_job(shot, mode_cfg, prompt)
-        rec: dict = {"segment": k}
+        job0 = base_job(shot, mode_cfg, seg_prompts[(k - 1) % len(seg_prompts)])
+        rec: dict = {"segment": k, "prompt": (k - 1) % len(seg_prompts) + 1}
         if k == 1:
             job0["image"] = str(anchor if method == "svi" else drawing)
             start = int(shot["start_trim"])

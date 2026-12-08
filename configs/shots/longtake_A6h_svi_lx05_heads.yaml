@@ -1,0 +1,33 @@
+# A6h (Dec 8): A6 + one prompt per segment (SVI's "prompt stream"), cycling 1-2-3-1-2-3 over longer takes, so the
+# head does more. The artist's prompt is kept verbatim except the sentence about the head; prompts 2 and 3 are
+# drafts (Claude), edit freely. One change vs. A6.
+#   sbatch slurm/longtake.sbatch --shot configs/shots/longtake_A6h_svi_lx05_heads.yaml
+extends: longtake_A6_svi_lx05.yaml
+name: beggar_take_A6h_svi_lx05_heads
+prompts:
+  # 1: the artist's prompt, unchanged
+  - >-
+    baazink style, black ink drawing on white paper. A hunched old beggar shuffles slowly toward the left of the
+    frame, leaning on his walking stick with each step. He holds a small bowl out steadily in front of him in his
+    right hand. His head stays turned toward the left, looking ahead in the direction he walks with weary, hopeful
+    eyes, with only a couple of brief, slight glances back toward the right before turning forward again. His body
+    sways with his uneven, limping steps, the cane planting and lifting in rhythm. His shadow on the ground moves
+    with him. Shadows on his face shift as he turns his head. Lines shift as he moves. Locked-off shot, no zoom, no
+    pan. Slow, labored, melancholic motion.
+  # 2: he looks back over his shoulder
+  - >-
+    baazink style, black ink drawing on white paper. A hunched old beggar shuffles slowly toward the left of the
+    frame, leaning on his walking stick with each step. He holds a small bowl out steadily in front of him in his
+    right hand. Partway through, he turns his head back over his right shoulder and looks behind him for a moment
+    with weary, hopeful eyes, then turns his face forward again toward the left. His body sways with his uneven,
+    limping steps, the cane planting and lifting in rhythm. His shadow on the ground moves with him. Shadows on his
+    face shift as he turns his head. Lines shift as he moves. Locked-off shot, no zoom, no pan. Slow, labored,
+    melancholic motion.
+  # 3: he lifts his head toward someone beyond the frame
+  - >-
+    baazink style, black ink drawing on white paper. A hunched old beggar shuffles slowly toward the left of the
+    frame, leaning on his walking stick with each step. He holds a small bowl out steadily in front of him in his
+    right hand. He lifts his head and raises his eyes toward someone just beyond the frame, as if asking, then lowers
+    his gaze and looks ahead again toward the left. His body sways with his uneven, limping steps, the cane planting
+    and lifting in rhythm. His shadow on the ground moves with him. Shadows on his face shift as he turns his head.
+    Lines shift as he moves. Locked-off shot, no zoom, no pan. Slow, labored, melancholic motion.
