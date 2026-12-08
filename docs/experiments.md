@@ -16,12 +16,31 @@ All SVI, 3 segments x 3 seeds, scored against clip 24. Kept segments 1 / 2 / 3:
 | A6 | A5 + Lightx2v 0.5 on the high-noise expert (SVI authors' fix) | 4.2 / 5.4 / 4.7 | 90 / 97 / 98 | Doesn't walk; a lot more style drift |
 | A6h | A6 + head-turn prompts for segments 2, 3 | 4.2 / 6.2 / 4.2 | 90 / 95 / 99 | Doesn't walk; a lot more style drift |
 
-**Conclusions.** The off-page drift came from the input (rings and/or the bowl touching the frame edge), not from SVI
-itself. The SVI authors' Lightx2v fix does not transfer to this setup; Lightx2v stays at 1.0. SVI's anchor prevents
+**Conclusions.** The off-page drift went away with the new input image (0 px in all six runs on it, vs. segment 3 of
+both runs on the original photo). Why is unclear: the sketchbook rings and the smudge were outside ComfyUI's centre
+crop of the original photo too, and the bowl wasn't cut there either (32 px margin); the two views differ by 13 px
+and 2.5% scale. The SVI authors' Lightx2v fix does not transfer to this setup; Lightx2v stays at 1.0. SVI's anchor prevents
 the drift that single-frame chaining (C) shows, at the cost of calmer marks.
 
 **Next.** A7a (A5 + SVI 0.5 on the low-noise expert only) and A7b (A5 + L at 1.5), both with "cane" -> "stick" in the
 prompt.
+
+**Round 3 (A7, all on A5 + "cane" -> "stick").** Kept segments 1 / 2 / 3; no off-page strip in any.
+
+| Run | Change vs. A5 | Motion | Darkness | Join steps | Artist |
+|---|---|---|---|---|---|
+| A7a | SVI 0.5 on the low-noise expert | 4.9 / 7.8 / 7.9 | 97 / 118 / 122 | 3.3 / 1.7 | |
+| A7b | L at 1.5 | 4.3 / 6.1 / 5.6 | 91 / 98 / 101 | 1.9 / 1.6 | |
+| A7c | head-turn prompts (segments 2, 3) | 4.3 / 6.3 / 5.4 | 90 / 95 / 98 | 1.8 / 1.1 | **Looks best** |
+
+A7a darkens heavily (the face turns into a black mass), like A3: lowering SVI on the low-noise side trades style for
+liveliness. "stick" did not remove the crook-handled cane: it appears in every SVI run on the new crop, already in
+segment 1. **Decision:** A7c, extended to 12 segments (~57 s) as a length test.
+
+**Reference.** The artist: clip 24 (`firsttoendbeggar.mp4`, plain I2V, 4 steps, S1000 x0.25 + L750 x1.0, original
+photo) is "by far the best generation we've ever made". SVI takes keep the features but the lines shift less.
+Next: A8 = A7c at 4 steps; A8b = A7c + L 1.5; A9 = A7c opened with clip 24 itself (SVI continues from its
+re-encoded last frames).
 
 ## 2026-12-07 · Long take, round 1: SVI 2.0 Pro vs multi-frame vs single-frame continuation
 

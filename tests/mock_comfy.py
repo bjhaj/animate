@@ -84,6 +84,17 @@ class MockComfy:
             self.history[pid] = {"outputs": {}, "status": {"status_str": "error", "completed": False,
                                  "messages": [["execution_error", {"exception_message": "boom"}]]}}
             return
+        if not any(n["_meta"]["title"] == "Save Frames" for n in prompt.values()):   # e.g. encode-only graphs
+            outputs = {}
+            for lid, lnode in prompt.items():
+                if lnode["class_type"] == "SaveLatent":
+                    lsub, lbase = lnode["inputs"]["filename_prefix"].rsplit("/", 1)
+                    name = f"{lbase}_00001_.latent"
+                    self.files[f"{lsub}/{name}"] = b"fake latent"
+                    outputs[lid] = {"latents": [{"filename": name, "subfolder": lsub, "type": "output"}]}
+            self.history[pid] = {"outputs": outputs,
+                                 "status": {"status_str": "success", "completed": True, "messages": []}}
+            return
         try:
             _, i2v = self._node(prompt, "Image To Video")
         except KeyError:  # official template (replay): find it by class

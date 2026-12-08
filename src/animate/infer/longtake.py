@@ -67,7 +67,7 @@ OVERRIDES = ("steps", "switch_frac", "cfg", "shift", "lightx2v", "lightx2v_stren
 DEFAULTS = {"method": "single", "context_frames": 1, "segments": 3, "seeds_per_segment": 2, "first_seed": 1,
             "length": 81, "mode": "explore", "width": 480, "height": 832, "handoff_window": 1, "start_trim": 1,
             "join": "cut", "motion_latent_count": 1, "svi_strength": 1.0, "svi_trim": None, "anchor": None,
-            "reference_clip": None, "picks": {}, "review_tail": 16, "join_context": 24}
+            "reference_clip": None, "picks": {}, "review_tail": 16, "join_context": 24, "first_clip": None}
 TILE = (320, 556)          # review tiles (w, h), even for H.264
 
 
@@ -100,6 +100,8 @@ def load_shot(path: str | Path) -> dict:
     if s["join"] not in ("cut", "blend"):
         raise ValueError("join must be cut or blend")
     s["picks"] = {int(k): int(v) for k, v in (s.get("picks") or {}).items()}
+    if s.get("first_clip") and s["method"] != "svi":
+        raise ValueError("first_clip (open with an existing clip) is only supported for method svi")
     return s
 
 
@@ -219,7 +221,7 @@ def pick_handoff(small: np.ndarray, window: int, n_ctx: int) -> int:
 
 def _sig(shot: dict, mode_cfg: dict) -> str:
     keys = ("method", "context_frames", "motion_latent_count", "svi_strength", "svi_strength_high", "svi_strength_low",
-            "svi_high", "svi_low", "anchor",
+            "svi_high", "svi_low", "anchor", "first_clip",
             "length", "width", "height", "handoff_window", "lora", "lora2", "prompts", "image")
     return json.dumps({**{k: shot.get(k) for k in keys}, **mode_cfg}, sort_keys=True, default=str)
 
@@ -325,6 +327,66 @@ def write_review(path: Path, tail: list[Path], cands: list[dict], start: int, ke
     write_video(path, frames, fps=fps, crf=18)
 
 
+# ---- opening with an existing clip (svi) ----
+
+ENCODE_FRAMES = 17        # 1 + 16: the last latent (= the last 4 frames) gets 12 frames of causal lead-in
+
+
+def encode_tail(files: list[Path], out: Path, server: str, name: str) -> Path:
+    """VAE-encode the last frames of a clip in ComfyUI and save the latent: SVI continues from its last latent.
+    (A rendered segment saves its sampled latent; an existing clip has none, so it is re-encoded with the same VAE.)"""
+    from animate.infer.comfy_client import ComfyClient, ComfyError
+    from animate.infer.workflow import load_template, node_by_title
+    vae_name = node_by_title(load_template(WORKFLOWS["svi"]), "VAE")[1]["inputs"]["vae_name"]
+    client = ComfyClient(server)
+    client.wait_ready()
+    wf: dict = {"1": {"class_type": "VAELoader", "inputs": {"vae_name": vae_name}, "_meta": {"title": "VAE"}}}
+    src = None
+    for i, f in enumerate(files):
+        up = out.parent / f"{name}_firstclip_tail{i:02d}.png"       # unique: ComfyUI's input folder is shared
+        if not up.exists():
+            shutil.copyfile(f, up)
+        lid = str(10 + 2 * i)
+        wf[lid] = {"class_type": "LoadImage", "inputs": {"image": client.upload_image(up)},
+                   "_meta": {"title": f"Tail {i}"}}
+        if src is None:
+            src = [lid, 0]
+        else:
+            bid = str(11 + 2 * i)
+            wf[bid] = {"class_type": "ImageBatch", "inputs": {"image1": src, "image2": [lid, 0]},
+                       "_meta": {"title": f"Tail Batch {i}"}}
+            src = [bid, 0]
+    wf["2"] = {"class_type": "VAEEncode", "inputs": {"pixels": src, "vae": ["1", 0]}, "_meta": {"title": "Encode"}}
+    wf["3"] = {"class_type": "SaveLatent", "inputs": {"samples": ["2", 0],
+               "filename_prefix": f"animate/longtake/{name}/firstclip"}, "_meta": {"title": "Save Latent"}}
+    hist = client.wait(client.queue(wf))
+    lat = client.output_files(hist, "3")
+    if not lat:
+        raise ComfyError("encoding the first clip saved no latent")
+    return client.download(lat[0], out)
+
+
+def first_clip_segment(shot: dict, out_root: Path, name: str, size: tuple[int, int], server: str | None,
+                       assemble_only: bool) -> tuple[Path, list[Path]]:
+    """Segment 1 = an existing clip (e.g. the best hand-made take): its frames, plus the latent of its last frames."""
+    clip = Path(shot["first_clip"])
+    d = out_root / f"seg01_firstclip_{hashlib.sha1(str(clip).encode()).hexdigest()[:6]}"
+    fdir = d / "frames"
+    if not (fdir.is_dir() and any(fdir.glob("*.png"))):
+        fdir.mkdir(parents=True, exist_ok=True)
+        for i, f in enumerate(read_frames(clip)):
+            if (f.shape[1], f.shape[0]) != size:
+                f = cv2.resize(f, size, interpolation=cv2.INTER_AREA)
+            cv2.imwrite(str(fdir / f"{i:05d}.png"), cv2.cvtColor(f, cv2.COLOR_RGB2BGR))
+    files = sorted(fdir.glob("*.png"))
+    lat = d / f"{name}-firstclip.latent"
+    if not lat.exists():
+        if assemble_only or not server:
+            raise SystemExit(f"{clip}: its latent isn't encoded yet; run with a ComfyUI server")
+        encode_tail(files[-ENCODE_FRAMES:], lat, server, name)
+    return d, files
+
+
 # ---- main ----
 
 def run(args: argparse.Namespace) -> dict:
@@ -387,6 +449,22 @@ def run(args: argparse.Namespace) -> dict:
     kept: list[dict] = []
     lineage: list[int] = []
     for k in range(1, int(shot["segments"]) + 1):
+        if k == 1 and shot.get("first_clip"):
+            d, files = first_clip_segment(shot, out_root, name, size, args.server or cfg["comfy"]["server"],
+                                          args.assemble_only)
+            start = int(shot["start_trim"])
+            if ref is None:
+                ref = clip_stats(files[max(start, 10):])
+                manifest["reference"].update(ref)
+            manifest["segments"].append({"segment": 1, "kept": d.name, "seed": 0, "start": start,
+                                         "picked_by": "first_clip", "first_clip": str(shot["first_clip"]),
+                                         "candidates": [{"id": d.name, "seed": 0,
+                                                         "scores": score(clip_stats(files[start:]), ref, None)}]})
+            kept.append({"id": d.name, "seed": 0, "dir": d, "files": files, "small": small_frames(files), "k": 1,
+                         "start": start, "end": len(files) - 1})
+            lineage.append(0)
+            log.info("segment 1: the existing clip %s (%d frames)", shot["first_clip"], len(files))
+            continue
         job0 = base_job(shot, mode_cfg, seg_prompts[(k - 1) % len(seg_prompts)])
         rec: dict = {"segment": k, "prompt": (k - 1) % len(seg_prompts) + 1}
         if k == 1:

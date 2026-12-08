@@ -229,3 +229,27 @@ def test_svi_strength_per_expert():
             "height": 832, "length": 81, "lora": None, "lora2": None}
     job = base_job(shot, {}, "p")
     assert job["svi_strength_high"] == 1.0 and job["svi_strength_low"] == 0.5
+
+
+def test_longtake_opens_with_existing_clip(root, tmp_path):
+    from animate.common.video import write_video
+    frames = [np.full((832, 480, 3), 235, np.uint8) for _ in range(21)]
+    for i, f in enumerate(frames):
+        f[300:500, 100 + i:104 + i] = 20
+    clip = tmp_path / "best.mp4"
+    write_video(clip, frames, fps=16)
+    shot = _shot(tmp_path, _drawing(tmp_path), name="t_open", method="svi", segments=3, seeds_per_segment=2,
+                 first_clip=str(clip))
+    with MockComfy() as mc:
+        man = _run(shot, mc.url)
+        graphs = [_t(p) for p in mc.prompts.values()]
+    encodes = [g for g in graphs if "Encode" in g]
+    renders = [g for g in graphs if "Sampler High" in g]
+    assert len(encodes) == 1 and len(renders) == 4                      # segment 1 is the clip: 2 segments x 2 seeds
+    assert sum(n["class_type"] == "LoadImage" for _, n in encodes[0].values()) == 17   # the last 17 frames
+    assert all("Prev Latent" in g for g in renders)                       # every render continues from a latent
+    assert man["segments"][0]["picked_by"] == "first_clip" and man["segments"][0]["seed"] == 0
+    assert man["spans"][0]["frames"] == "1-20"
+    with MockComfy() as mc2:                                              # resumable: nothing re-encoded or re-rendered
+        _run(shot, mc2.url)
+        assert len(mc2.prompts) == 0

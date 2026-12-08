@@ -1,0 +1,5 @@
+# A8b (Dec 8): A7c + L at 1.5 (A7b showed slightly more mark movement at 1.5, with mild darkening). One change vs. A7c.
+#   sbatch slurm/longtake.sbatch --shot configs/shots/longtake_A8b_L15.yaml
+extends: longtake_A7c_heads.yaml
+name: beggar_take_A8b_L15
+lora2: {name: wan22_L_ink_r16/wan22_L_ink_r16-step00000750.safetensors, strength: 1.5}

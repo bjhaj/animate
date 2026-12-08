@@ -1,0 +1,7 @@
+# A8 (Dec 8): A7c at 4 steps (2 high + 2 low) instead of 6: clip 24's sampler (the artist: "by far the best
+# generation we've made"). The artist wants more line movement; extra steps tend to settle the marks, and 6 steps
+# were adopted on the old crop to fix a slow walk that the new crop already fixed. One change vs. A7c.
+#   sbatch slurm/longtake.sbatch --shot configs/shots/longtake_A8_4step.yaml
+extends: longtake_A7c_heads.yaml
+name: beggar_take_A8_4step
+steps: 4

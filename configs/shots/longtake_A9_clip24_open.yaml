@@ -1,0 +1,8 @@
+# A9 (Dec 8): A7c, opened with clip 24 itself (wan22_00024, plain I2V, the artist's best generation) as segment 1.
+# SVI continues from clip 24's last latent: its last 17 frames are VAE-encoded in ComfyUI (a rendered segment saves its
+# sampled latent; clip 24 has none). Segments 2, 3 use prompts 2, 3 (look back, lift head), as in A7c.
+# Note: clip 24 was made from the original photo; its figure sits 13 px left of the new crop (the anchor), 2.5% smaller.
+#   sbatch slurm/longtake.sbatch --shot configs/shots/longtake_A9_clip24_open.yaml
+extends: longtake_A7c_heads.yaml
+name: beggar_take_A9_clip24_open
+first_clip: /scratch/bjhaj/animate/sweep_inputs/beggar_clip24.mp4

@@ -1,11 +1,10 @@
-# A5 (Dec 8): A2's settings (SVI, 6 steps, 3 seeds per segment) on a re-cropped photo of the beggar.
-# A and A2 drifted off the page in segment 3 (desk, studio, an easel at the left edge). Two likely cues, both removed:
-#   - the sketchbook's spiral holes at the top-left edge of the photo (cropped out by the artist), and
-#   - the bowl cut by the frame edge: ComfyUI's centre crop trimmed the photo at column 356, the bowl starts at 307.
-# IMG_3429_v2_916.png = the artist's crop (2990x3947), cut to exactly 480:832 around the drawing (ink 307-2520,
-# 32 px margin each side), no resize: ComfyUI's centre crop is then a no-op and its bilinear resize the only one.
+# A5 (Dec 8): A2's settings (SVI, 6 steps, 3 seeds per segment) on the artist's re-cropped photo of the beggar,
+# cut to exactly 480:832 around the drawing (ink 307-2520 of the crop, 32 px margin each side), no resize: ComfyUI's
+# centre crop is then a no-op and its bilinear resize the only one.
+# A and A2 drifted off the page in segment 3 (desk, studio, an easel at the left edge); A5 and every later run on this
+# image did not. Why is unclear: the sketchbook rings and the smudge were outside ComfyUI's centre crop of the original
+# photo too, and the bowl was not cut there (32 px margin); the model's view differs by 13 px and 2.5% scale only.
 #   sbatch slurm/longtake.sbatch --shot configs/shots/longtake_A5_svi_v2crop.yaml
-# If it stays on the page: extend with --segments 6 (~30 s; segments 1-3 are re-used).
 extends: longtake_A2_svi_6step.yaml
 name: beggar_take_A5_svi_v2crop
 image: /scratch/bjhaj/animate/sweep_inputs/IMG_3429_v2_916.png
