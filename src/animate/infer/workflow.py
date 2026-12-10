@@ -87,14 +87,23 @@ WAN22_SVI: dict[str, list[Target]] = {
     "latent_prefix": [("Save Latent", "filename_prefix")],
 }
 
+# Wan 2.2 Fun VACE (wan22_vace_join.api.json; "Image To Video" is WanVaceToVideo): masked video in-filling to join
+# clips. No start image: the conditioning is a control video + masks (set_vace_control), plus an optional reference.
+WAN22_VACE: dict[str, list[Target]] = {
+    **{k: v for k, v in WAN22.items() if k not in ("image", "end_image")},
+    "reference_image": [("Reference Image", "image")],
+    "vace_strength": [("Image To Video", "strength")],
+}
+
 LORA_TITLE = "LoRA"
 LORA2_TITLE = "LoRA 2"
 END_IMAGE_TITLE = "End Image"
 PREV_LATENT_TITLE = "Prev Latent"
+REFERENCE_TITLE = "Reference Image"
 SAVE_LATENT_TITLE = "Save Latent"
 LIGHTX2V_TITLES = ("Lightx2v High", "Lightx2v Low")
 OUTPUT_TITLE = "Save Frames"
-OPTIONAL_TITLES = {LORA_TITLE, LORA2_TITLE, END_IMAGE_TITLE, PREV_LATENT_TITLE, *LIGHTX2V_TITLES}
+OPTIONAL_TITLES = {LORA_TITLE, LORA2_TITLE, END_IMAGE_TITLE, PREV_LATENT_TITLE, REFERENCE_TITLE, *LIGHTX2V_TITLES}
 # Back-compat alias: the Wan 2.1 map.
 PARAMS = WAN21
 
@@ -109,6 +118,9 @@ def _titles(wf: dict) -> set[str]:
 
 
 def param_map(wf: dict) -> dict[str, list[Target]]:
+    if any(n.get("_meta", {}).get("title") == "Image To Video" and n.get("class_type") == "WanVaceToVideo"
+           for n in wf.values()):
+        return WAN22_VACE
     t = _titles(wf)
     if "SVI High" in t:
         return WAN22_SVI
@@ -188,6 +200,13 @@ def build_prompt(template: dict, params: dict) -> dict:
     if not params.get("lora_name"):
         wf = bypass_lora(wf)
     svi = pmap is WAN22_SVI
+    if pmap is WAN22_VACE and not params.get("reference_image"):
+        try:
+            rid, _ = node_by_title(wf, REFERENCE_TITLE)
+            del wf[rid]
+        except KeyError:
+            pass
+        node_by_title(wf, "Image To Video")[1]["inputs"].pop("reference_image", None)
     if svi and not params.get("prev_latent"):
         # First segment: nothing to continue from, only the anchor (the official example's "Initial" step).
         try:
@@ -208,7 +227,7 @@ def build_prompt(template: dict, params: dict) -> dict:
             node_by_title(wf, title)[1]["inputs"][key] = value
     if svi and not params.get("prev_latent"):
         node_by_title(wf, "Image To Video")[1]["inputs"]["motion_latent_count"] = 0
-    if pmap in (WAN22, WAN22_SVI):
+    if pmap in (WAN22, WAN22_SVI, WAN22_VACE):
         # Per-expert guidance (after `cfg`, which sets both): e.g. cfg_high 3.5 keeps prompt-following for the
         # motion while cfg_low 1.0 lets the low-noise style LoRA render without being pushed (Dec 5 tests).
         for key, title in (("cfg_high", "Sampler High"), ("cfg_low", "Sampler Low")):
@@ -260,4 +279,50 @@ def _set_frames(wf: dict, images: list[str], title: str, input_name: str) -> dic
                    "_meta": {"title": f"{title} Batch {k}"}}
         src = [bid, 0]
     node_by_title(wf, "Image To Video")[1]["inputs"][input_name] = src
+    return wf
+
+
+GREY = 0x7F7F7F   # VACE's placeholder for frames to generate (0.5 after /255: becomes 0 when the node subtracts 0.5)
+
+
+def set_vace_control(wf: dict, items: list[str | None], width: int, height: int) -> dict:
+    """VACE conditioning from a per-frame list: an uploaded image name = a known frame (mask 0, kept), None = a frame
+    to generate (grey placeholder, mask 1). Builds, from core nodes only, the control video (LoadImage per known
+    frame, EmptyImage runs for the gaps, joined with ImageBatch) and the masks (black / white EmptyImage runs ->
+    ImageBatch -> ImageToMask), and wires both into "Image To Video" (WanVaceToVideo)."""
+    wf = copy.deepcopy(wf)
+    vid, vnode = node_by_title(wf, "Image To Video")
+    nxt = max(int(k) for k in wf if k.isdigit()) + 1
+
+    def add(cls: str, title: str, **inputs) -> list:
+        nonlocal nxt
+        nid = str(nxt)
+        nxt += 1
+        wf[nid] = {"class_type": cls, "inputs": inputs, "_meta": {"title": title}}
+        return [nid, 0]
+
+    def chain(parts: list[list], title: str) -> list:
+        out = parts[0]
+        for k, p in enumerate(parts[1:], 2):
+            out = add("ImageBatch", f"{title} Batch {k}", image1=out, image2=p)
+        return out
+
+    video, masks = [], []
+    i = 0
+    while i < len(items):
+        j = i
+        while j < len(items) and (items[j] is None) == (items[i] is None):
+            j += 1
+        if items[i] is None:
+            video.append(add("EmptyImage", f"VACE Gap {i}", width=width, height=height, batch_size=j - i, color=GREY))
+            masks.append(add("EmptyImage", f"VACE Mask Gen {i}", width=width, height=height, batch_size=j - i,
+                             color=0xFFFFFF))
+        else:
+            video += [add("LoadImage", f"VACE Frame {k}", image=items[k]) for k in range(i, j)]
+            masks.append(add("EmptyImage", f"VACE Mask Keep {i}", width=width, height=height, batch_size=j - i,
+                             color=0))
+        i = j
+    vnode["inputs"]["control_video"] = chain(video, "VACE Video")
+    vnode["inputs"]["control_masks"] = add("ImageToMask", "VACE Masks", image=chain(masks, "VACE Mask"), channel="red")
+    vnode["inputs"].update(width=width, height=height, length=len(items))
     return wf

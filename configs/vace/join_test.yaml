@@ -1,0 +1,23 @@
+# VACE run 1 (Dec 10): pretrained Wan 2.2 Fun VACE baseline at one known-bad join of the automatic plan:
+# clip 24 (last frame before the cut: 65) -> seed 11 (first frame after: 26); a 2.6-step jump as a hard cut.
+# E0 = no LoRAs, no reference, 20 steps, CFG 3.5, shift 5, Lightx2v off. Two windows (context / replace / new):
+#   25 frames: A 54-61 kept, 9 generated (A 62-65 + 1 + B 26-29 regenerated), B 30-37 kept
+#   33 frames: A 50-57 kept, 17 generated (A 58-65 + 1 + B 26-33), B 34-41 kept   (the clip joiner's default)
+# Gate: steps into/out of the gap under ~2 (vs 2.6), no stall, style close to the context. Else try the 49 window.
+#   sbatch slurm/vace.sbatch --spec configs/vace/join_test.yaml
+name: vace_test
+plan: configs/takes/beggar_pool.yaml
+joins: [[clip24, seed11]]
+windows:
+  - {context: 8, replace: 4, new: 1}
+  - {context: 8, replace: 8, new: 1}
+experiments:
+  - {id: E0}
+seeds: [1, 2]
+# The research brief's prompt (VACE leans on the context frames more than on the prompt)
+prompt: >-
+  A continuous hand-drawn black ink animation of a hunched elderly beggar walking slowly with a wooden walking stick
+  and a bowl. Natural, uninterrupted forward walking motion. Preserve the character's anatomy, facial features,
+  clothing folds, dense scratchy cross-hatching, irregular pen strokes, heavy black shadows and fine linework.
+  Consistent paper background and ink density. Static camera. The motion continues naturally from the preceding
+  frames into the following frames.

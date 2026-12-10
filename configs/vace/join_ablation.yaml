@@ -1,0 +1,23 @@
+# VACE run 2: LoRA ablation at the test join, ONE window (set `windows` to the winner of run 1), 1 seed, then the
+# best + the drawing as reference image. Run only the LoRA experiments lora_compat verified.
+#   sbatch slurm/vace.sbatch --spec configs/vace/join_ablation.yaml
+name: vace_ablation
+plan: configs/takes/beggar_pool.yaml
+joins: [[clip24, seed11]]
+windows:
+  - {context: 8, replace: 8, new: 1}      # <- the run-1 winner
+experiments:
+  - {id: E0}
+  - {id: E1_S025, S: 0.25}
+  - {id: E2_L05, L: 0.5}
+  - {id: E3_S025_L05, S: 0.25, L: 0.5}
+  - {id: E4_S025_L1, S: 0.25, L: 1.0}
+  - {id: E5_S05_L05, S: 0.5, L: 0.5}
+  - {id: E0_ref, reference: /scratch/bjhaj/animate/sweep_inputs/IMG_3429_v2_916.png}
+seeds: [1]
+prompt: >-
+  A continuous hand-drawn black ink animation of a hunched elderly beggar walking slowly with a wooden walking stick
+  and a bowl. Natural, uninterrupted forward walking motion. Preserve the character's anatomy, facial features,
+  clothing folds, dense scratchy cross-hatching, irregular pen strokes, heavy black shadows and fine linework.
+  Consistent paper background and ink density. Static camera. The motion continues naturally from the preceding
+  frames into the following frames.

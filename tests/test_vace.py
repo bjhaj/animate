@@ -34,3 +34,93 @@ def test_lora_compat_counts_matches_missing_and_mismatches(tmp_path):
     r = lora_compat.check(model, lora)
     assert (r["modules"], r["matched"], r["missing"], r["shape_mismatch"]) == (4, 2, 1, 1)
     assert r["matched_pct"] == 50.0 and r["missing_examples"] == ["blocks.0.img_emb.proj"]
+
+
+def _titles(wf):
+    return {n["_meta"]["title"]: (k, n) for k, n in wf.items()}
+
+
+def test_set_vace_control_builds_video_and_masks():
+    from animate.infer.workflow import GREY, build_prompt, load_template, set_vace_control, validate
+    t = load_template("comfy/workflows/wan22_vace_join.api.json")
+    wf = build_prompt(t, {"prompt": "p", "seed": 1, "lora_name": None, "lightx2v": False, "steps": 20})
+    items = [f"a{i}.png" for i in range(8)] + [None] * 9 + [f"b{i}.png" for i in range(8)]
+    wf = set_vace_control(wf, items, 480, 832)
+    validate(wf)
+    tt = _titles(wf)
+    vace = tt["Image To Video"][1]["inputs"]
+    assert vace["length"] == 25 and "reference_image" not in vace and "Reference Image" not in tt
+    loads = [n for n in wf.values() if n["class_type"] == "LoadImage"]
+    assert sorted(n["inputs"]["image"] for n in loads) == sorted(x for x in items if x)
+    gaps = [n for n in wf.values() if n["_meta"]["title"].startswith("VACE Gap")]
+    assert len(gaps) == 1 and gaps[0]["inputs"]["batch_size"] == 9 and gaps[0]["inputs"]["color"] == GREY
+    keep = [n["inputs"] for n in wf.values() if n["_meta"]["title"].startswith("VACE Mask Keep")]
+    gen = [n["inputs"] for n in wf.values() if n["_meta"]["title"].startswith("VACE Mask Gen")]
+    assert [k["batch_size"] for k in keep] == [8, 8] and all(k["color"] == 0 for k in keep)        # known: 0
+    assert [g["batch_size"] for g in gen] == [9] and gen[0]["color"] == 0xFFFFFF                    # generate: 1
+    assert vace["control_masks"][0] == tt["VACE Masks"][0] and tt["VACE Masks"][1]["class_type"] == "ImageToMask"
+    # samplers: 20 steps split 10 / 10; the trim node sits between the low sampler and the decoder
+    assert tt["Sampler High"][1]["inputs"]["end_at_step"] == 10 and tt["Decode"][1]["inputs"]["samples"][0] == tt["Trim"][0]
+
+
+def test_vace_reference_image_kept_when_given():
+    from animate.infer.workflow import build_prompt, load_template
+    wf = build_prompt(load_template("comfy/workflows/wan22_vace_join.api.json"),
+                      {"prompt": "p", "reference_image": "ref.png", "lora_name": None})
+    tt = _titles(wf)
+    assert tt["Reference Image"][1]["inputs"]["image"] == "ref.png"
+    assert tt["Image To Video"][1]["inputs"]["reference_image"][0] == tt["Reference Image"][0]
+
+
+def test_window_arithmetic():
+    from animate.infer.vace_join import window_items
+    a, gap, b = window_items(65, 26, {"context": 8, "replace": 4, "new": 1})
+    assert (a[0], a[-1], gap, b[0], b[-1]) == (54, 61, 9, 30, 37)
+    a, gap, b = window_items(65, 26, {"context": 8, "replace": 8, "new": 1})
+    assert (a[0], a[-1], gap, b[0], b[-1]) == (50, 57, 17, 34, 41)
+    a, gap, b = window_items(65, 26, {"context": 16, "replace": 8, "new": 1})
+    assert len(a) + gap + len(b) == 49
+
+
+def test_vace_join_through_mock(root, tmp_path):
+    import numpy as np
+    import yaml
+    from mock_comfy import MockComfy
+
+    from animate.common.video import probe, write_video
+    from animate.infer import vace_join
+    srcs = {}
+    for c in range(3):
+        fr = [np.full((832, 480, 3), 235, np.uint8) for _ in range(41)]
+        for i, f in enumerate(fr):
+            f[300:500, 80 + 3 * i + 7 * c:84 + 3 * i + 7 * c] = 20
+        srcs[f"c{c}"] = str(tmp_path / f"c{c}.mp4")
+        write_video(srcs[f"c{c}"], fr, fps=16)
+    plan = {"name": "p", "sources": srcs, "order": ["c0", "c1", "c2"],
+            "clips": {"c0": {"in": 1, "out": 30}, "c1": {"in": 10, "out": 30}, "c2": {"in": 10, "out": 40}},
+            "prompts": ["walks on"], "lora": {"name": "s/S.safetensors", "strength": 0.25},
+            "lora2": {"name": "l/L.safetensors", "strength": 1.0}}
+    (tmp_path / "plan.yaml").write_text(yaml.safe_dump(plan))
+    spec = {"name": "t_vace", "plan": str(tmp_path / "plan.yaml"), "joins": "all",
+            "windows": [{"context": 4, "replace": 2, "new": 1}],
+            "experiments": [{"id": "E0"}, {"id": "E3", "S": 0.25, "L": 0.5}], "seeds": [1, 2],
+            "assemble": {"window": 0, "experiment": "E3"}}
+    (tmp_path / "spec.yaml").write_text(yaml.safe_dump(spec))
+    ns = vace_join.argparse.Namespace(spec=str(tmp_path / "spec.yaml"), config="configs/infer_wan22.yaml",
+                                      dry_run=False, assemble_only=False)
+    with MockComfy() as mc:
+        out = vace_join.run(vace_join.argparse.Namespace(**{**vars(ns), "server": mc.url}))
+        sent = [_titles(q) for q in mc.prompts.values()]
+    assert len(sent) == 8                                            # 2 joins x 2 experiments x 2 seeds
+    e3 = [s for s in sent if "LoRA 2" in s]
+    assert len(e3) == 4 and all(s["LoRA 2"][1]["inputs"]["strength_model"] == 0.5 for s in e3)
+    assert all(s["Image To Video"][1]["inputs"]["length"] == 13 for s in sent)       # 4 + 5 + 4
+    r = out["results"]
+    assert len(r) == 8 and all(len(x["steps"]) == 5 + 1 for x in r)                  # into + 4 inner + out of gap
+    o = root / "outputs" / "vace" / "t_vace"
+    # take: c0[1..28] + 5 + c1[12..28] + 5 + c2[12..40]
+    assert probe(o / "take.mp4")["frames"] == 28 + 5 + 17 + 5 + 29
+    assert (o / "compare_join02.mp4").exists() and (o / "metrics.json").exists()
+    with MockComfy() as mc2:                                         # resumable
+        vace_join.run(vace_join.argparse.Namespace(**{**vars(ns), "server": mc2.url}))
+        assert len(mc2.prompts) == 0

@@ -1,0 +1,18 @@
+# VACE run 3: the full take. All 8 joins of the automatic plan, the chosen window + experiment (edit after run 2),
+# 2 seeds per join; the best seed per join (by the metrics) goes into take.mp4; joins.mp4 shows every join.
+#   sbatch slurm/vace.sbatch --spec configs/vace/beggar_pool_vace.yaml
+name: vace_pool_take
+plan: configs/takes/beggar_pool.yaml
+joins: all
+windows:
+  - {context: 8, replace: 8, new: 1}      # <- the chosen window
+experiments:
+  - {id: BEST}                            # <- the chosen experiment (S, L, reference)
+seeds: [1, 2]
+assemble: {window: 0, experiment: BEST}
+prompt: >-
+  A continuous hand-drawn black ink animation of a hunched elderly beggar walking slowly with a wooden walking stick
+  and a bowl. Natural, uninterrupted forward walking motion. Preserve the character's anatomy, facial features,
+  clothing folds, dense scratchy cross-hatching, irregular pen strokes, heavy black shadows and fine linework.
+  Consistent paper background and ink density. Static camera. The motion continues naturally from the preceding
+  frames into the following frames.
