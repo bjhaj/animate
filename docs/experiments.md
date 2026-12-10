@@ -56,6 +56,21 @@ really keep my art style." Measured: ink and darkness match clip 24 closely in a
 **Reading:** the recipe itself, not one lucky seed, keeps the style within a single 5 s generation; the style losses
 seen in this project come from continuing past one generation (C: drift; SVI: the face and feet soften).
 
+**Dec 10, joining and anchoring (all rejected by the artist):**
+- *Pool take* (`compare/pool_take_*.mp4`): the 9 clips joined mid-stride by the join search. Best joins still
+  2.5-3.1 normal steps. Hard cuts, 3-frame dissolve, optical-flow morph, 2 inserted flow in-betweens: "jarring".
+- *Wan bridges* (`configs/takes/beggar_pool.yaml`, outputs/takes/beggar_pool_bridged): first-last-frame with 5 frames
+  of the outgoing clip + 4 new + 4 of the incoming clip, 2 seeds per join. Worse than the cuts: Wan ignored the end
+  frames (its version of the incoming clip's frames 3.4-5.7 steps from the real ones; 4.2-6.7-step jump into the
+  incoming clip), 3-4-step jumps at latent-group boundaries, new frames darker (darkness 96-109 vs 89). The I2V
+  expert is not trained to land on an end frame. Candidate for next time: VACE clip joining (masked in-filling with
+  context frames from both clips).
+- *A11, dynamic anchor* (each SVI segment anchored on the pool frame closest in pose): "unimpressed". After segment 2
+  the SVI poses matched no pool frame well (pose distance 22-28 vs 0.6 for the first anchor), so the anchors were far
+  from his actual pose and couldn't hold the face.
+
+**Decision.** Final long take: A9 (14.5 s). Style showcase: the clip-24 seed grid.
+
 ## 2026-12-07 · Long take, round 1: SVI 2.0 Pro vs multi-frame vs single-frame continuation
 
 **Setup.** `docs/longtake_sprint.md`. Beggar (original photo), the approved configuration (explore, S1000 x0.25 +
