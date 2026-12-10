@@ -1,0 +1,7 @@
+# A10 (Dec 10): A9 (opens with clip 24, SVI continuation, head-turn prompts) with the style adapter S at 0.5 instead of
+# 0.25. The artist: the face keeps its form but loses its ambiguity and roughness (especially the nose) as the pose
+# moves away from the drawing; S carries the artist's hand. Strength sweep: S at 0.5 cost ~5% of motion. One change.
+#   sbatch slurm/longtake.sbatch --shot configs/shots/longtake_A10_S05.yaml
+extends: longtake_A9_clip24_open.yaml
+name: beggar_take_A10_S05
+lora: {name: wan22_lo_r32/wan22_lo_r32-step00001000.safetensors, strength: 0.5}

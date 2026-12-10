@@ -1,0 +1,11 @@
+# Clip-24-style takes, batch b (Dec 10): single 81-frame clips with clip 24's exact recipe (plain I2V from the original
+# photo, the artist's prompt as written, explore mode 4 steps, S1000 x0.25 + L750 x1.0), only the seed changes. The
+# artist: clip 24 is the best generation so far. 4 seeds per batch; scored against clip 24; review_seg01.mp4 = all 4.
+# Best ones can open an SVI long take (first_clip, as in A9).
+#   sbatch slurm/longtake.sbatch --shot configs/shots/clip24style_b.yaml
+extends: longtake_base.yaml
+name: beggar_clip24style_b
+method: single
+segments: 1
+seeds_per_segment: 4
+first_seed: 21

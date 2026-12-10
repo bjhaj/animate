@@ -42,6 +42,13 @@ photo) is "by far the best generation we've ever made". SVI takes keep the featu
 Next: A8 = A7c at 4 steps; A8b = A7c + L 1.5; A9 = A7c opened with clip 24 itself (SVI continues from its
 re-encoded last frames).
 
+**Round 4 (Dec 8-10).** A9 (A7c opened with clip 24) is the best long take (14.5 s): the artist is "overall very
+satisfied". Remaining flaw: SVI keeps the anchor almost perfectly everywhere except the face and feet, the most
+ambiguous parts of the drawing; as the pose moves away the face lightens and loses its roughness (the nose
+especially). Overall ink and darkness stay flat (88 / 89 / 91), so the change is local. A8 (4 steps): not bad, but
+loses the roughness of the face. A7a: rough, but massive drift. Next: A10 = A9 + S at 0.5; more clip-24-style single
+clips (same recipe, new seeds) as candidates to open a take.
+
 ## 2026-12-07 · Long take, round 1: SVI 2.0 Pro vs multi-frame vs single-frame continuation
 
 **Setup.** `docs/longtake_sprint.md`. Beggar (original photo), the approved configuration (explore, S1000 x0.25 +
