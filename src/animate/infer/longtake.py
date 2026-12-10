@@ -67,7 +67,8 @@ OVERRIDES = ("steps", "switch_frac", "cfg", "shift", "lightx2v", "lightx2v_stren
 DEFAULTS = {"method": "single", "context_frames": 1, "segments": 3, "seeds_per_segment": 2, "first_seed": 1,
             "length": 81, "mode": "explore", "width": 480, "height": 832, "handoff_window": 1, "start_trim": 1,
             "join": "cut", "motion_latent_count": 1, "svi_strength": 1.0, "svi_trim": None, "anchor": None,
-            "reference_clip": None, "picks": {}, "review_tail": 16, "join_context": 24, "first_clip": None}
+            "reference_clip": None, "picks": {}, "review_tail": 16, "join_context": 24, "first_clip": None,
+            "anchor_pool": None, "anchor_skip": 10}
 TILE = (320, 556)          # review tiles (w, h), even for H.264
 
 
@@ -100,6 +101,10 @@ def load_shot(path: str | Path) -> dict:
     if s["join"] not in ("cut", "blend"):
         raise ValueError("join must be cut or blend")
     s["picks"] = {int(k): int(v) for k, v in (s.get("picks") or {}).items()}
+    if s.get("anchor_pool") and s["method"] != "svi":
+        raise ValueError("anchor_pool (a new anchor per segment) is only supported for method svi")
+    if isinstance(s.get("anchor_pool"), str):
+        s["anchor_pool"] = [s["anchor_pool"]]
     if s.get("first_clip") and s["method"] != "svi":
         raise ValueError("first_clip (open with an existing clip) is only supported for method svi")
     return s
@@ -221,7 +226,7 @@ def pick_handoff(small: np.ndarray, window: int, n_ctx: int) -> int:
 
 def _sig(shot: dict, mode_cfg: dict) -> str:
     keys = ("method", "context_frames", "motion_latent_count", "svi_strength", "svi_strength_high", "svi_strength_low",
-            "svi_high", "svi_low", "anchor", "first_clip",
+            "svi_high", "svi_low", "anchor", "first_clip", "anchor_pool", "anchor_skip",
             "length", "width", "height", "handoff_window", "lora", "lora2", "prompts", "image")
     return json.dumps({**{k: shot.get(k) for k in keys}, **mode_cfg}, sort_keys=True, default=str)
 
@@ -387,6 +392,56 @@ def first_clip_segment(shot: dict, out_root: Path, name: str, size: tuple[int, i
     return d, files
 
 
+# ---- dynamic anchor: a new anchor per segment from a pool of approved clips (svi) ----
+
+def load_pool(entries: list[str], size: tuple[int, int], skip: int) -> list[tuple[Path, int, np.ndarray]]:
+    """(clip, frame index, small grayscale frame) for every frame (after `skip`) of every clip matching `entries`
+    (paths or glob patterns; video files). Only small copies are kept; the chosen frame is re-read at full size."""
+    import glob as _glob
+    files: list[Path] = []
+    for e in entries:
+        hits = sorted(_glob.glob(str(e))) if any(ch in str(e) for ch in "*?[") else [str(e)]
+        files += [Path(h) for h in hits if Path(h).is_file()]
+    if not files:
+        raise SystemExit(f"anchor_pool: no clips found for {entries}")
+    pool = []
+    for f in files:
+        cap = cv2.VideoCapture(str(f))
+        i = 0
+        while True:
+            ok, fr = cap.read()
+            if not ok:
+                break
+            if i >= skip:
+                g = cv2.cvtColor(cv2.resize(fr, size, interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
+                pool.append((f, i, cv2.resize(g, _small_size(g), interpolation=cv2.INTER_AREA).astype(np.float32)))
+            i += 1
+    log.info("anchor pool: %d frames from %d clips", len(pool), len(files))
+    return pool
+
+
+def pose_distance(a: np.ndarray, b: np.ndarray) -> float:
+    """Whole frame + extra weight on the head and torso band (rows 20-65%): the face is what must match."""
+    h = a.shape[0]
+    band = slice(int(0.2 * h), int(0.65 * h))
+    return float(0.5 * np.abs(a - b).mean() + np.abs(a[band] - b[band]).mean())
+
+
+def pick_anchor(pool: list, target: np.ndarray, size: tuple[int, int], out: Path) -> dict:
+    """The pool frame closest in pose to `target` (the previous segment's last frame), written to `out`."""
+    d = [pose_distance(p[2], target) for p in pool]
+    k = int(np.argmin(d))
+    clip, idx, small = pool[k]
+    if not out.exists():
+        cap = cv2.VideoCapture(str(clip))
+        cap.set(cv2.CAP_PROP_POS_FRAMES, idx)
+        ok, fr = cap.read()
+        if not ok:
+            raise SystemExit(f"anchor_pool: can't read frame {idx} of {clip}")
+        cv2.imwrite(str(out), cv2.resize(fr, size, interpolation=cv2.INTER_AREA))
+    return {"clip": str(clip), "frame": idx, "distance": round(d[k], 2), "file": str(out), "small": small}
+
+
 # ---- main ----
 
 def run(args: argparse.Namespace) -> dict:
@@ -426,6 +481,7 @@ def run(args: argparse.Namespace) -> dict:
             shutil.copyfile(a, anchor)
     anchor_view = prepare_like_comfy(anchor, size, out_root / "inputs" / "anchor_as_model_sees_it.png")
     anchor_small = small_frames([anchor_view])[0]
+    pool = load_pool(shot["anchor_pool"], size, int(shot["anchor_skip"])) if shot.get("anchor_pool") else None
 
     ref, ref_note = None, "kept segment 1"
     if shot.get("reference_clip"):
@@ -477,7 +533,13 @@ def run(args: argparse.Namespace) -> dict:
                 lat = sorted(prev["dir"].glob("*.latent"))
                 if not lat:
                     raise FileNotFoundError(f"{prev['dir']}: no saved latent to continue from")
-                job0.update(image=str(anchor), prev_latent=str(lat[0]))
+                seg_anchor = anchor
+                if pool:
+                    pa = pick_anchor(pool, prev["small"][-1], size,
+                                     out_root / "inputs" / f"{name}_{prev['id']}_anchor.png")
+                    seg_anchor, anchor_small = Path(pa["file"]), pa["small"]
+                    rec["anchor"] = {k_: v for k_, v in pa.items() if k_ != "small"}
+                job0.update(image=str(seg_anchor), prev_latent=str(lat[0]))
                 rec["prev_latent"] = lat[0].name
             else:
                 n = int(shot["context_frames"])

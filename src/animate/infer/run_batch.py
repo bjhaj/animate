@@ -30,6 +30,7 @@ from animate.infer.workflow import (
     build_prompt,
     load_template,
     node_by_title,
+    set_end_frames,
     set_start_frames,
 )
 
@@ -63,7 +64,8 @@ def run_job(client: ComfyClient, template: dict, job: dict, cfg: dict, out_dir: 
     t0 = time.time()
     p = resolve_job(job, cfg)
     uploaded = client.upload_image(p["image"])
-    end = client.upload_image(p["end_image"]) if p.get("end_image") else None
+    end_all = [client.upload_image(f) for f in p["end_images"]] if p.get("end_images") else []
+    end = end_all[0] if end_all else (client.upload_image(p["end_image"]) if p.get("end_image") else None)
     # Long takes: more start frames (plain I2V continued from several frames) and/or the previous segment's latent
     # (SVI). Uploads go to ComfyUI's input folder, shared by all jobs on /scratch: give them unique file names.
     more = [client.upload_image(f) for f in (p.get("context_images") or [])[1:]]
@@ -82,6 +84,8 @@ def run_job(client: ComfyClient, template: dict, job: dict, cfg: dict, out_dir: 
     })
     if more:
         wf = set_start_frames(wf, [uploaded, *more])
+    if len(end_all) > 1:
+        wf = set_end_frames(wf, end_all)
     prompt_id = client.queue(wf)
     hist = client.wait(prompt_id, timeout=timeout)
     save_id, _ = node_by_title(wf, OUTPUT_TITLE)

@@ -49,6 +49,13 @@ especially). Overall ink and darkness stay flat (88 / 89 / 91), so the change is
 loses the roughness of the face. A7a: rough, but massive drift. Next: A10 = A9 + S at 0.5; more clip-24-style single
 clips (same recipe, new seeds) as candidates to open a take.
 
+**Clip-24 recipe, 8 new seeds (Dec 10, `clip24style_a/b`, seeds 11-14, 21-24).** Plain I2V from the original photo, the
+artist's prompt as written, explore mode (4 steps), S1000 x0.25 + L750 x1.0. The artist: "they look awesome. They
+really keep my art style." Measured: ink and darkness match clip 24 closely in all 8 (style cost 0.03-0.07); motion
+4.9-5.5 vs clip 24's 6.7 (clip 24 moves the most). Comparison: `~/applied_project/longtake/compare/clip24_seeds_grid.mp4`.
+**Reading:** the recipe itself, not one lucky seed, keeps the style within a single 5 s generation; the style losses
+seen in this project come from continuing past one generation (C: drift; SVI: the face and feet soften).
+
 ## 2026-12-07 · Long take, round 1: SVI 2.0 Pro vs multi-frame vs single-frame continuation
 
 **Setup.** `docs/longtake_sprint.md`. Beggar (original photo), the approved configuration (explore, S1000 x0.25 +

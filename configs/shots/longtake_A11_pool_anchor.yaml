@@ -1,0 +1,12 @@
+# A11 (Dec 10): A9 with a DYNAMIC anchor. The artist: SVI keeps the pose but loses the face (and feet) details that
+# single clips keep, as the pose moves away from the drawing. Here each segment's anchor is the frame, from the 9
+# approved single clips (clip 24 + clip24style seeds 11-14, 21-24), closest in pose to where the previous segment ended
+# (whole frame + extra weight on the head/torso band). Chosen anchors are logged per segment in manifest.json.
+# Risk: these clips use the original photo's framing, which went off the page in A/A2 (cause unclear).
+#   sbatch slurm/longtake.sbatch --shot configs/shots/longtake_A11_pool_anchor.yaml
+extends: longtake_A9_clip24_open.yaml
+name: beggar_take_A11_pool_anchor
+segments: 6
+anchor_pool:
+  - /scratch/bjhaj/animate/sweep_inputs/beggar_clip24.mp4
+  - /scratch/bjhaj/animate/outputs/longtake/beggar_clip24style_*/seg01_*/clip.mp4

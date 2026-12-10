@@ -61,9 +61,9 @@ def test_set_start_frames_batches_context():
     batches = [n for n in wf5.values() if n["class_type"] == "ImageBatch"]
     assert len(loads) == 5 and len(batches) == 4
     assert t["Start Image"][1]["inputs"]["image"] == "c0.png" and t["Start Image 5"][1]["inputs"]["image"] == "c4.png"
-    assert t["Image To Video"][1]["inputs"]["start_image"][0] == t["Start Batch 5"][0]
+    assert t["Image To Video"][1]["inputs"]["start_image"][0] == t["Start Image Batch 5"][0]
     # order: ((((c0, c1), c2), c3), c4)
-    assert t["Start Batch 2"][1]["inputs"]["image1"][0] == t["Start Image"][0]
+    assert t["Start Image Batch 2"][1]["inputs"]["image1"][0] == t["Start Image"][0]
     assert set_start_frames(wf, ["one.png"])["9"]["inputs"]["image"] == "one.png"
 
 
@@ -252,4 +252,83 @@ def test_longtake_opens_with_existing_clip(root, tmp_path):
     assert man["spans"][0]["frames"] == "1-20"
     with MockComfy() as mc2:                                              # resumable: nothing re-encoded or re-rendered
         _run(shot, mc2.url)
+        assert len(mc2.prompts) == 0
+
+
+def test_longtake_dynamic_anchor_from_pool(root, tmp_path):
+    from animate.common.video import write_video
+    from animate.infer.longtake import pick_anchor, pose_distance
+    pool_dir = tmp_path / "pool"
+    pool_dir.mkdir()
+    for c in range(2):                                   # two 'approved' clips, a bar sliding at different speeds
+        fr = [np.full((832, 480, 3), 235, np.uint8) for _ in range(21)]
+        for i, f in enumerate(fr):
+            f[300:500, 60 + (c + 1) * 5 * i:64 + (c + 1) * 5 * i] = 20
+        write_video(pool_dir / f"good{c}.mp4", fr, fps=16)
+    shot = _shot(tmp_path, _drawing(tmp_path), name="t_pool", method="svi", segments=3, seeds_per_segment=1,
+                 anchor_pool=[str(pool_dir / "*.mp4")], anchor_skip=2)
+    with MockComfy() as mc:
+        man = _run(shot, mc.url)
+        sent = sorted((_t(p)["Sampler High"][1]["inputs"]["noise_seed"], _t(p)["Start Image"][1]["inputs"]["image"])
+                       for p in mc.prompts.values())
+    assert len(sent) == 3 and [s["segment"] for s in man["segments"]] == [1, 2, 3]
+    assert "anchor" not in man["segments"][0] and all("anchor" in s for s in man["segments"][1:])
+    assert all(s["anchor"]["clip"].endswith(".mp4") and s["anchor"]["frame"] >= 2 for s in man["segments"][1:])
+    # the closest pool frame wins
+    a = np.zeros((208, 120), np.float32)
+    b = a.copy()
+    b[60:120, 40:44] = 200
+    pool = [(tmp_path / "x.mp4", 0, b), (tmp_path / "y.mp4", 1, a)]
+    out = tmp_path / "chosen.png"
+    out.write_bytes(b"")                                  # already written: pick_anchor only chooses
+    assert pose_distance(a, a) == 0 and pick_anchor(pool, a, (480, 832), out)["frame"] == 1
+
+
+def test_set_end_frames_batches_the_end():
+    from animate.infer.workflow import set_end_frames
+    wf = build_prompt(load_template("comfy/workflows/wan22_flf2v.api.json"),
+                      {"image": "s.png", "end_image": "e0.png", "prompt": "p", "lora_name": None})
+    wf4 = set_end_frames(wf, [f"e{i}.png" for i in range(4)])
+    validate(wf4)
+    t = _t(wf4)
+    assert t["End Image"][1]["inputs"]["image"] == "e0.png" and t["End Image 4"][1]["inputs"]["image"] == "e3.png"
+    assert t["Image To Video"][1]["inputs"]["end_image"][0] == t["End Image Batch 4"][0]
+    assert t["Image To Video"][1]["inputs"]["start_image"][0] == t["Start Image"][0]   # start untouched
+
+
+def test_bridges_through_mock(root, tmp_path):
+    import yaml
+
+    from animate.common.video import write_video
+    from animate.infer import bridges
+    srcs = {}
+    for c in range(3):
+        fr = [np.full((832, 480, 3), 235, np.uint8) for _ in range(25)]
+        for i, f in enumerate(fr):
+            f[300:500, 80 + 3 * i + 7 * c:84 + 3 * i + 7 * c] = 20
+        srcs[f"c{c}"] = str(tmp_path / f"c{c}.mp4")
+        write_video(srcs[f"c{c}"], fr, fps=16)
+    take = {"name": "t_bridged", "sources": srcs, "order": ["c0", "c1", "c2"],
+            "clips": {"c0": {"in": 1, "out": 20}, "c1": {"in": 6, "out": 20}, "c2": {"in": 6, "out": 24}},
+            "prompts": ["he walks on"], "seeds_per_join": 2, "lora": {"name": "s/S.safetensors", "strength": 0.25},
+            "lora2": {"name": "l/L.safetensors", "strength": 1.0}, "review_tail": 4, "join_context": 3}
+    p = tmp_path / "take.yaml"
+    p.write_text(yaml.safe_dump(take))
+    ns = bridges.argparse.Namespace(take=str(p), config="configs/infer_wan22.yaml", dry_run=False, assemble_only=False)
+    with MockComfy() as mc:
+        man = bridges.run(bridges.argparse.Namespace(**{**vars(ns), "server": mc.url}))
+        sent = [_t(q) for q in mc.prompts.values()]
+    assert len(sent) == 4                                                       # 2 joins x 2 seeds
+    for s in sent:
+        assert s["Image To Video"][1]["class_type"] == "WanFirstLastFrameToVideo"
+        assert s["Image To Video"][1]["inputs"]["length"] == 13
+        assert sum(n["class_type"] == "LoadImage" for _, n in s.values()) == 9   # 5 start + 4 end frames
+        assert s["LoRA"][1]["inputs"]["strength_model"] == 0.25
+    assert [j["join"] for j in man["joins"]] == [1, 2] and all(len(j["candidates"]) == 2 for j in man["joins"])
+    # take = c0[1..20] + 4 new + c1[6..20] + 4 new + c2[6..24]
+    assert man["frames"] == 20 + 4 + 15 + 4 + 19
+    out = root / "outputs" / "takes" / "t_bridged"
+    assert probe(out / "take.mp4")["frames"] == man["frames"] and (out / "review_join02.mp4").exists()
+    with MockComfy() as mc2:                                                    # resumable
+        bridges.run(bridges.argparse.Namespace(**{**vars(ns), "server": mc2.url}))
         assert len(mc2.prompts) == 0

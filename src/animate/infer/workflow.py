@@ -235,8 +235,18 @@ def set_start_frames(wf: dict, images: list[str]) -> dict:
     "Image To Video".start_image. WanImageToVideo places them at frames 0..n-1 and marks latents 0..(n-1)//4 as
     given, so n = 1 + 4k (5, 9) fills whole latents (Wan's VAE: frame 0 alone, then 4 frames per latent).
     """
+    return _set_frames(wf, images, "Start Image", "start_image")
+
+
+def set_end_frames(wf: dict, images: list[str]) -> dict:
+    """First-last-frame generation ending on several consecutive frames (a bridge INTO a clip's motion).
+    WanFirstLastFrameToVideo puts them at the last n frames; n = 4k keeps whole latents (frames 1-4, 5-8, ...)."""
+    return _set_frames(wf, images, "End Image", "end_image")
+
+
+def _set_frames(wf: dict, images: list[str], title: str, input_name: str) -> dict:
     wf = copy.deepcopy(wf)
-    sid, snode = node_by_title(wf, "Start Image")
+    sid, snode = node_by_title(wf, title)
     snode["inputs"]["image"] = images[0]
     if len(images) == 1:
         return wf
@@ -245,9 +255,9 @@ def set_start_frames(wf: dict, images: list[str]) -> dict:
     for k, name in enumerate(images[1:], 2):
         lid, bid = str(nxt), str(nxt + 1)
         nxt += 2
-        wf[lid] = {"class_type": "LoadImage", "inputs": {"image": name}, "_meta": {"title": f"Start Image {k}"}}
+        wf[lid] = {"class_type": "LoadImage", "inputs": {"image": name}, "_meta": {"title": f"{title} {k}"}}
         wf[bid] = {"class_type": "ImageBatch", "inputs": {"image1": src, "image2": [lid, 0]},
-                   "_meta": {"title": f"Start Batch {k}"}}
+                   "_meta": {"title": f"{title} Batch {k}"}}
         src = [bid, 0]
-    node_by_title(wf, "Image To Video")[1]["inputs"]["start_image"] = src
+    node_by_title(wf, "Image To Video")[1]["inputs"][input_name] = src
     return wf

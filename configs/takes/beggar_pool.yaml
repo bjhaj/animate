@@ -1,0 +1,44 @@
+# The endless beggar from the 9 clip-24-recipe takes (clip 24 + seeds 11-14, 21-24), joined mid-stride by the
+# automatic plan (join search: compare/pool_take_plan.json), with Wan-generated in-betweens at every join:
+# 5 frames of the outgoing clip + 4 new + 4 of the incoming clip (only the 4 new frames are used).
+# Same recipe as the clips: explore mode (4 steps), S1000 x0.25 + L750 x1.0, the artist's prompt as written.
+#   sbatch slurm/bridges.sbatch --take configs/takes/beggar_pool.yaml
+name: beggar_pool_bridged
+sources:
+  clip24: /scratch/bjhaj/animate/sweep_inputs/beggar_clip24.mp4
+  seed11: /scratch/bjhaj/animate/outputs/longtake/beggar_clip24style_a/seg01_11_b59f5f/clip.mp4
+  seed12: /scratch/bjhaj/animate/outputs/longtake/beggar_clip24style_a/seg01_12_b59f5f/clip.mp4
+  seed13: /scratch/bjhaj/animate/outputs/longtake/beggar_clip24style_a/seg01_13_b59f5f/clip.mp4
+  seed14: /scratch/bjhaj/animate/outputs/longtake/beggar_clip24style_a/seg01_14_b59f5f/clip.mp4
+  seed21: /scratch/bjhaj/animate/outputs/longtake/beggar_clip24style_b/seg01_21_b59f5f/clip.mp4
+  seed22: /scratch/bjhaj/animate/outputs/longtake/beggar_clip24style_b/seg01_22_b59f5f/clip.mp4
+  seed23: /scratch/bjhaj/animate/outputs/longtake/beggar_clip24style_b/seg01_23_b59f5f/clip.mp4
+  seed24: /scratch/bjhaj/animate/outputs/longtake/beggar_clip24style_b/seg01_24_b59f5f/clip.mp4
+order: [clip24, seed11, seed14, seed13, seed22, seed23, seed24, seed12, seed21]
+clips:   # frame each clip is entered at (in) and left at (out)
+  clip24: {in: 1, out: 65}
+  seed11: {in: 26, out: 59}
+  seed14: {in: 10, out: 57}
+  seed13: {in: 27, out: 69}
+  seed22: {in: 10, out: 57}
+  seed23: {in: 19, out: 57}
+  seed24: {in: 30, out: 57}
+  seed12: {in: 16, out: 62}
+  seed21: {in: 10, out: 80}
+mode: explore
+lora: {name: wan22_lo_r32/wan22_lo_r32-step00001000.safetensors, strength: 0.25}
+lora2: {name: wan22_L_ink_r16/wan22_L_ink_r16-step00000750.safetensors, strength: 1.0}
+seeds_per_join: 2
+context_start: 5
+new_frames: 4
+context_end: 4
+reference_clip: /scratch/bjhaj/animate/sweep_inputs/beggar_clip24.mp4
+prompts:
+  - >-
+    baazink style, black ink drawing on white paper. A hunched old beggar shuffles slowly toward the left of the
+    frame, leaning on his walking stick with each step. He holds a small bowl out steadily in front of him in his
+    right hand. His head stays turned toward the left, looking ahead in the direction he walks with weary, hopeful
+    eyes, with only a couple of brief, slight glances back toward the right before turning forward again. His body
+    sways with his uneven, limping steps, the cane planting and lifting in rhythm. His shadow on the ground moves
+    with him. Shadows on his face shift as he turns his head. Lines shift as he moves. Locked-off shot, no zoom, no
+    pan. Slow, labored, melancholic motion.
