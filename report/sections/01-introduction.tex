@@ -1,57 +1,58 @@
 \section{Introduction}
 \label{sec:intro}
 
-I draw figures in black ink: hunched old men, beggars, faces, bodies under heavy cloth. The marks are scratchy and
-dense, and a single dark passage often does several jobs at once. It can be a shadow, a fold, the underside of a
-form, a contour and an expressive accent. This project asks whether such drawings can be animated without losing
-what makes them mine. The goal is to draw a single pose, write a sentence describing the motion, and get a short
-clip that looks as if I had drawn every frame.
+I draw figures in black ink: hunched old men, beggars, bodies under heavy cloth. The marks are scratchy and dense,
+and a single dark passage often does several jobs at once. It can be a shadow, a fold, the underside of a form, a
+contour and an expressive accent. This project asks whether such drawings can be animated without losing what makes
+them mine. The goal is to draw a single pose, write a sentence describing the motion, and get a clip that looks as if
+I had drawn every frame.
 
-Recent image-to-video (I2V) diffusion models make this plausible. Given a still image and a text prompt, they produce
-a few seconds of coherent motion. Used as they are, though, they are not made for this kind of drawing, and three
-things go wrong:
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{teaser.jpg}
+  \caption{One drawing and one sentence in; a clip that keeps the drawing's marks out (clip 24, made with the recipe of \cref{sec:composition}). \vid{clip 24}}
+  \label{fig:teaser}
+\end{figure}
+
+\paragraph{Why this is hard.} Recent image-to-video (I2V) models animate a still image from a text prompt, but used as
+they are, they fail on drawings like mine in four ways:
 \begin{itemize}
-  \item \textbf{Style drift.} As a clip goes on, the model tends to redraw the figure in a generic line-art idiom:
-  line weight, hatching and faces drift away from the original.
-  \item \textbf{Motion turned into camera moves.} On sparse ink drawings, motion prompts can turn into camera
-  moves instead of figure motion. A walk becomes a slow pan (\cref{sec:exp-wan21}).
-  \item \textbf{Printed-on marks.} When the figure does move, dark marks often travel with the surface like a print
-  on fabric, instead of being redrawn to describe the new form.
+  \item \textbf{Style drift.} As a clip goes on, the figure is redrawn in a generic line-art idiom: line weight,
+  hatching and faces drift away from the original.
+  \item \textbf{Motion becomes a camera move.} On sparse ink drawings, a prompt to walk can become a slow pan
+  (\cref{app:wan21}).
+  \item \textbf{Marks treated as texture.} When the figure does move, dark marks travel with the surface like ink
+  stains on fabric, instead of being redrawn as contour and form. Commercial systems show this clearly
+  (\cref{sec:compare}).
+  \item \textbf{Clips are short.} One generation lasts about 5\,s. Extending it, by continuing or joining clips,
+  brings its own failures (\cref{sec:longtakes}).
 \end{itemize}
 
-\paragraph{Approach.}
-I adapt an open-weight I2V model, \wantwo{} I2V-A14B~\cite{wan2025}, to my drawings with low-rank adapters
-(LoRA)~\cite{hu2022lora}.
-\wantwo{} splits denoising between two experts: a high-noise expert that lays out composition and motion, and a
-low-noise expert that renders detail. I train adapters only on the low-noise expert, so they change how the image is
-drawn without retraining the part of the model that decides what moves. Two adapters are combined:
+\paragraph{Approach.} I adapt an open-weight model, \wantwo{} I2V-A14B~\cite{wan2025}, with low-rank adapters
+(LoRA)~\cite{hu2022lora}. \wantwo{} splits generation between a high-noise expert, which lays out composition and
+motion, and a low-noise expert, which renders detail. I train adapters only for the low-noise expert, so they change
+how the image is drawn without retraining what moves. Two adapters are combined:
 \begin{itemize}
   \item a \emph{style adapter} (S), trained on short synthetic motion clips made from 55 of my drawings;
-  \item a \emph{structural adapter} (L), trained on procedurally rendered ink animations of a clothed 3D figure, in
-  which shadows, folds and hatching are recomputed from the geometry in every frame.
+  \item a \emph{structural adapter} (L), trained on procedurally rendered ink animations of a clothed 3D figure, whose
+  shadows, folds and hatching are recomputed from the geometry in every frame.
 \end{itemize}
-
-\paragraph{The project's history, briefly.}
-The project began as keyframe inbetweening. It became image-to-video on Nov~17, 2026, because the corpus consists of
-standalone drawings, not sequences. It moved from \wanone{} to \wantwo{} on Nov~28, after \wanone{} turned motion
-prompts into camera drift and a \wanone{} LoRA cut figure motion to about a quarter. The structural adapter L was
-added in December to address the printed-on marks. The final pieces are rendered with a distilled 4-step sampler
-(``explore mode''): it gave clearly better motion than the standard 20-step setting on these drawings
-(\cref{sec:exp-modes}).
 
 \paragraph{Contributions.}
 \begin{itemize}
-  \item An end-to-end pipeline on ASU's Sol supercomputer: a photographed drawing and a prompt become a finished clip.
-  It includes data preparation, LoRA training, scripted ComfyUI inference and tools for controlled comparisons.
-  \item Low-noise-only adapters for \wantwo{}. Evidence that this placement keeps 86--103\% of the base model's figure
-  motion across adapter strengths 0.1--1.5 and training lengths of 100--3000 steps (one drawing, two seeds), where a
-  full-range \wanone{} LoRA kept about 28\%.
-  \item A procedurally rendered ink-animation dataset (132 clips, Blender) and a structural adapter trained on it.
-  Stacked with the style adapter, it gave cloth motion and redrawn hatching in the artist's assessment
-  (\cref{sec:exp-l}).
-  \item A set of controlled diagnoses that shaped the final pipeline: render mode, negative prompt, adapter
-  strength, input preparation, and the failure of first-last-frame bridges for joining clips.
-  \item Finished animated pieces, including a continuous long take of a walking figure (\cref{sec:showcase}).
+  \item \textbf{A pipeline} on ASU's Sol supercomputer: from a photographed drawing and a prompt to a finished clip,
+  with data preparation, adapter training, scripted ComfyUI inference, and tools for controlled comparisons and long
+  takes.
+  \item \textbf{Single clips that keep the artist's line.} Compared with base \wantwo{} and a commercial system
+  (Kling) on three drawings, and consistently across seeds (\cref{sec:singleclips}).
+  \item \textbf{Evidence for the low-noise placement.} It keeps 86--103\% of the base model's figure motion across
+  adapter strengths and training lengths, where a full-range \wanone{} LoRA kept about 28\%.
+  \item \textbf{A study of long takes.} Continuing a clip (single-frame, multi-frame, SVI) versus joining
+  independently generated clips (cuts, first-last-frame bridges, VACE). A measured floor explains why joins morph:
+  independent generations are never closer than about 2.4 normal frame steps (\cref{sec:longtakes}).
+  \item \textbf{Finished pieces}, including a seamless loop of the walking beggar (\cref{sec:pieces}).
 \end{itemize}
 
-\todo{One sentence on the headline result once the S/L comparison and the long take are in.}
+\paragraph{History.} The project began as keyframe inbetweening, became image-to-video when it was clear my drawings
+are standalone poses (Nov~17), moved from \wanone{} to \wantwo{} after \wanone{} turned walks into camera moves
+(Nov~28), added the structural adapter in December, and ended with the long-take study.

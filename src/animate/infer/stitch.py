@@ -53,9 +53,12 @@ def morph(a: np.ndarray, b: np.ndarray, t: float) -> np.ndarray:
     f_ba = dis.calc(gb, ga, None)
     h, w = ga.shape
     gx, gy = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
-    wa = cv2.remap(a, gx + t * f_ba[..., 0], gy + t * f_ba[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
-    wb = cv2.remap(b, gx + (1 - t) * f_ab[..., 0], gy + (1 - t) * f_ab[..., 1], cv2.INTER_LINEAR,
+    t = float(t)                           # a numpy float would make float64 maps, which remap rejects
+    f32 = np.float32
+    wa = cv2.remap(a, (gx + t * f_ba[..., 0]).astype(f32), (gy + t * f_ba[..., 1]).astype(f32), cv2.INTER_LINEAR,
                    borderMode=cv2.BORDER_REPLICATE)
+    wb = cv2.remap(b, (gx + (1 - t) * f_ab[..., 0]).astype(f32), (gy + (1 - t) * f_ab[..., 1]).astype(f32),
+                   cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
     return np.clip((1 - t) * wa.astype(np.float32) + t * wb.astype(np.float32) + 0.5, 0, 255).astype(np.uint8)
 
 

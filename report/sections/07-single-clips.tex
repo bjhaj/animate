@@ -1,0 +1,82 @@
+\section{Single clips}
+\label{sec:singleclips}
+
+This section asks whether one 5-second generation looks like my drawing. First the headline comparison against the
+base model and a commercial system, then the consistency of the recipe across seeds, then, briefly, the experiments
+that led to the recipe.
+
+\subsection{Ours vs.\ base \wantwo{} vs.\ Kling}
+\label{sec:compare}
+
+\paragraph{Setup.} Three drawings: the walking beggar (\texttt{IMG\_3429}), \todo{the beggar with canes:
+file}, and \todo{the woman with the bowl: file}. Each system gets the same input image (the original photo, cropped
+only to the frame) and my prompt for that drawing:
+\begin{itemize}
+  \item \textbf{Base \wantwo{}:} explore mode, 81 frames at 16\,fps, no adapters.
+  \item \textbf{Ours:} the same settings and seeds, plus S (step 1000, $\times$0.25) and L (step 750, $\times$1.0)
+  on the low-noise expert: the clip-24 recipe (\cref{sec:composition}).
+  \item \textbf{Kling}~\cite{kling}: \todo{model version, mode, duration, date}, the same prompt without the trigger
+  phrase.
+\end{itemize}
+Every system gets \todo{N} tries per drawing; I show \todo{the first try / the best of N} for all three, so no
+system is cherry-picked more than another.
+
+\begin{figure}[t]
+  \centering
+  \figph{8cm}{3 drawings $\times$ 3 systems (base \wantwo{}, Kling, ours), each at 3 moments (0.5, 2.5, 4.5\,s), plus enlarged face and hatching crops at 2.5\,s.}
+  \caption{The same drawing, prompt and input image through three systems. \vid{comparison, all three drawings}}
+  \label{fig:compare}
+\end{figure}
+
+\paragraph{What I see.} \todo{Per drawing, once the clips exist.} From my earlier Kling test on the beggar: the motion
+is rigid and moves like a disjointed puppet animation, and the lines are treated as ink stains and texture rather
+than as contour and expression. \todo{Base \wantwo{}: what changes without the adapters.}
+
+\paragraph{Measured.} \todo{Table: per system, ink cover and darkness against the drawing, line detail, motion
+amount (all secondary to the viewing above).}
+
+\subsection{The recipe holds across seeds}
+\label{sec:seeds}
+
+One good clip could be luck. Clip~24, the hand-made clip that defined the recipe, is joined by 8 more clips made with
+exactly the same settings and only a different seed (\cref{fig:seeds}).
+\begin{itemize}
+  \item \textbf{My assessment:} all of them ``really keep my art style''.
+  \item \textbf{Measured:} ink cover and darkness match clip~24 closely in all 8 (combined style difference
+  0.03--0.07, where 0 is identical). Their motion is 4.9--5.5 on our figure-motion measure, against 6.7 for
+  clip~24, which moves the most.
+\end{itemize}
+So the recipe, not one lucky seed, keeps the style within a single generation. The style losses discussed in
+\cref{sec:longtakes} all come from going \emph{beyond} one generation.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.55\linewidth]{seed_grid.jpg}
+  \caption{Nine generations of the same drawing with the clip-24 recipe, differing only in the seed, all at 2.5\,s.
+  \vid{seed grid}}
+  \label{fig:seeds}
+\end{figure}
+
+\subsection{How the recipe was found}
+\label{sec:recipe}
+
+Each step below changed the pipeline; full setups and numbers are in \cref{app:diagnostics}.
+\begin{itemize}
+  \item \textbf{\wanone{} $\rightarrow$ \wantwo{}.} \wanone{} turned a walking prompt into a 92\,px camera tilt; a
+  LoRA trained over all its timesteps cut figure motion to about 28\%. \wantwo{} walked (\cref{app:wan21}).
+  \item \textbf{Adapting only the low-noise expert keeps the motion.} A small debug adapter kept 88--93\% of the
+  figure motion; across strengths 0.1--1.5 and 100--3000 training steps, the style adapter kept 86--103\%
+  (\cref{sec:exp-debug,sec:exp-strength}).
+  \item \textbf{Explore mode, not the 20-step sampler.} With 20 steps and CFG~3.5 the figure ripples in place and the
+  face dissolves, with or without adapters; the 4-step distilled sampler walks and keeps the face
+  (\cref{sec:exp-modes}).
+  \item \textbf{A negative prompt without style words.} Wan's default negative prompt contains ``style, artwork,
+  painting''; at CFG~$>1$ it pushes the output away from looking like artwork. I replaced it with failure modes only
+  (\cref{sec:system}).
+  \item \textbf{The original photo as input.} A smoothing resize before inference halved the input's line sharpness
+  (Laplacian variance 3150 vs.\ 6800) and visibly weakened the clips (\cref{sec:exp-input}).
+  \item \textbf{L on top of S.} The structural adapter added cloth motion and hatching that is redrawn frame to
+  frame; I judged it a large improvement over S alone (\cref{sec:exp-l}).
+  \item \textbf{Rejected:} synthetic line boil in S's training data (jitter, lost fabric motion;
+  \cref{sec:exp-boil}), and a per-frame redraw filter (artifacts).
+\end{itemize}

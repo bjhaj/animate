@@ -10,6 +10,8 @@
 \usepackage{microtype}
 \usepackage{amsmath,amssymb}
 \usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{positioning}
 \usepackage{booktabs}
 \usepackage{tabularx}
 \usepackage{xcolor}
@@ -21,18 +23,23 @@
 
 \graphicspath{{figures/}}
 
-% Visible placeholders: anything still to write or measure shows up red in the PDF.
+% Visible placeholders: anything still to write, measure or render shows up red in the PDF.
 \newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
 \newcommand{\tbd}{\textcolor{red}{\textbf{??}}}   % a number we don't have yet
+% A figure that doesn't exist yet: a framed box with what it will show. \figph{height}{description}
+\newcommand{\figph}[2]{\fbox{\parbox[c][#1][c]{0.96\linewidth}{\centering\small\textcolor{red}{[Figure to come] #2}}}}
+% Link to a video (YouTube / project page). \vid{label}: placeholder until the uploads exist.
+\newcommand{\vid}[1]{\textcolor{red}{[video: #1]}}
 
 % Names used throughout, so they stay consistent.
 \newcommand{\wantwo}{Wan~2.2}
 \newcommand{\wanone}{Wan~2.1}
 \newcommand{\trigger}{\texttt{baazink style}}
 
-\title{Personalized Image-to-Video for Hand-Drawn Ink Animation\\[0.5em]
-  \large CSE 593 Applied Project Report}
-\author{Baaz \todo{full name}\\
+\title{Animating Expressive Ink Drawings with Personalized Video Diffusion\\[0.4em]
+  \large From single clips to an endless walk\\[0.6em]
+  \normalsize CSE 593 Applied Project Report}
+\author{Baaz Singh Jhaj\\
   Arizona State University\\
   Committee chair: Dr.\ Pavan Turaga}
 \date{December 2026}
@@ -41,25 +48,43 @@
 \maketitle
 
 \begin{abstract}
-\todo{Write last. 150--200 words: goal (one ink drawing + a prompt $\rightarrow$ a clip that looks drawn by the
-artist); approach (\wantwo{} I2V-A14B, adapters on the low-noise expert only: a style adapter from synthetic motion
-clips of 55 drawings, a structural adapter from procedural Blender ink renders); key findings (low-noise placement
-keeps 86--103\% of figure motion vs.\ about 28\% for a full-range \wanone{} LoRA; the 4-step distilled sampler gives
-real walking where the 20-step sampler ripples in place; input resampling matters; L adds redrawn hatching and cloth
-motion per the artist); deliverables (pipeline on Sol, adapters, a continuous long take and further pieces).}
+I draw figures in black ink, and the marks do much of the work: a single dark passage can be a shadow, a fold and a
+contour at once. This project animates such drawings from one image and a sentence of motion, so that every frame
+still looks drawn by me. I adapt the open image-to-video model \wantwo{} I2V-A14B with two low-rank adapters, both
+placed on its low-noise (detail) expert only: a style adapter trained on synthetic motion clips of 55 of my drawings,
+and a structural adapter trained on procedurally rendered ink animations whose shading is recomputed from geometry
+every frame. This placement keeps 86--103\% of the base model's motion, where a conventional adapter on \wanone{} kept
+about 28\%. Single 5-second clips made this way keep my line consistently across seeds, and \todo{compare favourably
+with base \wantwo{} and a commercial system (Kling) on three drawings}. Making them last longer is harder: continuing a
+clip drifts or softens the most ambiguous parts of the drawing, and independently generated clips are never closer
+than about 2.4 frame steps, so any join must morph. Joining with VACE, a masked video in-filling model, plus re-lighting
+and steadying the joins, produced a 26\,s take and a seamless 23\,s loop of a walking beggar.
 \end{abstract}
 
 \input{sections/01-introduction}
 \input{sections/02-background}
-\input{sections/03-data}
-\input{sections/04-method}
-\input{sections/05-system}
-\input{sections/06-experiments}
-\input{sections/07-showcase}
-\input{sections/08-limitations}
-\input{sections/09-conclusion}
+\input{sections/03-why-i2v}
+\input{sections/04-data}
+\input{sections/05-method}
+\input{sections/06-system}
+\input{sections/07-single-clips}
+\input{sections/08-long-takes}
+\input{sections/09-pieces}
+\input{sections/10-limitations}
+\input{sections/11-conclusion}
+
+\section*{Acknowledgments and use of AI tools}
+I thank Dr.\ Pavan Turaga for supervising this project. I designed the project: the artistic goals, the choice of
+approach, the experiments and their order, the evaluation of every result, and the decisions taken from them. Claude
+Code (Anthropic), an AI coding assistant, implemented the software under my direction (data preparation, training
+and inference pipelines, comparison and long-take tools, and analysis scripts) and assisted with drafting this report;
+I reviewed, corrected and approved all text. All artwork in the training data and all drawings shown are my own.
 
 \bibliographystyle{plainnat}
 \bibliography{refs}
+
+\appendix
+\input{sections/A1-diagnostics}
+\input{sections/A2-settings}
 
 \end{document}

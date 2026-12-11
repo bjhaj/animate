@@ -1,0 +1,12 @@
+\section{Conclusion}
+\label{sec:conclusion}
+
+I set out to animate my ink drawings without losing what makes them mine. Adapting only the detail expert of an open
+video model, with one adapter learned from my drawings and one from procedural ink animation, gives single clips that
+keep my line, consistently across seeds, while keeping the base model's motion. \todo{One sentence on the comparison
+with base \wantwo{} and Kling.} The harder problem turned out to be time. Continuing a clip either drifts towards
+generic line art or, with SVI's anchor, holds the drawing everywhere except its most ambiguous parts; joining
+independent clips runs into a measurable floor, because no two generations are closer than about 2.4 frame steps.
+VACE, with the joins re-lit and steadied, is the closest I came to an endless walk. The most promising next steps are
+the ones that give the model what it has never seen: articulated motion in my own hand, through self-distillation or
+drawn sequences.

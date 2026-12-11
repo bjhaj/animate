@@ -1,7 +1,8 @@
-\section{Experiments}
+\section{Diagnostic experiments}
+\label{app:diagnostics}
 \label{sec:experiments}
 
-The experiments below are diagnostic. Each one answered a question that changed the pipeline. They are deliberately
+These are the experiments behind \cref{sec:recipe}. Each one answered a question that changed the pipeline. They are deliberately
 small: one drawing, one or two seeds, a handful of variants. For each I report the setup, the measurements, the
 artist's assessment of the videos, and the decision taken. The full log, with job IDs and file paths, is in
 \texttt{docs/experiments.md}.
@@ -41,6 +42,7 @@ their drawing.
 
 \subsection{\wanone{} vs.\ \wantwo{}: motion on ink drawings}
 \label{sec:exp-wan21}
+\label{app:wan21}
 This is an early, informal comparison on one drawing (an old man with a cane), a few prompts and seeds.
 
 \paragraph{\wanone{} zero-shot.} With a prompt for a side-on walk, \wanone{} I2V-14B (832$\times$480, 81 frames,
@@ -210,14 +212,9 @@ settings give from the original photo.
 \paragraph{Artist's assessment.} The early results ``seem great''. L captured the cloth dynamics while keeping the
 rough cross-hatching and the boiling quality of the drawings. The artist called it a ``huge'' benefit, more than the
 style adapter alone. The best hand-made clip used S1000 at 0.25 and L750 at 1.0. It is the reference for the long take
-(\cref{sec:showcase}).
+(\cref{sec:longtakes}).
 
-\paragraph{Interpretation (to be confirmed).} The Blender renders lay hatching in screen space and re-form it every
+\paragraph{Interpretation.} The Blender renders lay hatching in screen space and re-form it every
 frame, which I had listed as a limitation of the renderer (\cref{sec:data-blender}). L appears to have learned this as
 marks that are redrawn from frame to frame: the hand-drawn re-drawing the project was looking for. The motion of the
 cloth comes from the simulated cloak.
-
-\todo{Controlled comparison, beggar from the original photo, explore mode, 2--3 seeds: no adapter / S / L750 / L1500 /
-S+L. Motion ratios, ink cover/darkness, artist notes. Figure \texttt{sl\_compare.pdf}.}
-
-\todo{Optional: one unseen test drawing, locked configuration vs.\ no adapter.}

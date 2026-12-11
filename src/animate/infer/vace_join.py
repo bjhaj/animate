@@ -267,6 +267,10 @@ def run(args: argparse.Namespace) -> dict:
         spec["normalize"] = True
     if getattr(args, "steady", False):
         spec["steady"] = True
+    if getattr(args, "picks", None):
+        spec["force_picks"] = {int(k): int(v) for k, v in (x.split(":") for x in args.picks.split(","))}
+    if getattr(args, "tag", None):
+        spec["tag"] = run_batch.safe_id(args.tag)
     plan = load_take(spec["plan"])
     name = run_batch.safe_id(spec["name"])
     out_root = Path(cfg["paths"]["outputs"]) / "vace" / name
@@ -430,7 +434,14 @@ def run(args: argparse.Namespace) -> dict:
             cand = [r for r in results if r["join"] == k and r["window"] == wi and r["exp"] == ex]
             if not cand:
                 raise SystemExit(f"assemble: join {k} has no finished job for window {wi} / {ex}")
-            best[k] = min(cand, key=lambda r: r["score"])
+            forced = (spec.get("force_picks") or {}).get(k)
+            if forced is not None:
+                pick = [r for r in cand if r["seed"] == forced]
+                if not pick:
+                    raise SystemExit(f"--picks: join {k} has no finished seed {forced}")
+                best[k] = pick[0]
+            else:
+                best[k] = min(cand, key=lambda r: r["score"])
         wdef = spec["windows"][wi]
         r_ = int(wdef["replace"])
         gap_len = 2 * r_ + int(wdef["new"])
@@ -495,18 +506,21 @@ def run(args: argparse.Namespace) -> dict:
                     jlab.append(lab[i % len(seq)])
             write_video(path, _Seq(jent, jlab), fps=16, crf=16)
 
+        vdir = out_root / f"version_{spec['tag']}" if spec.get("tag") else out_root
+        vdir.mkdir(parents=True, exist_ok=True)
         seq, lab, marks = build(False)
-        write_video(out_root / "take.mp4", _Seq(seq), fps=16, crf=14)
-        joins_video(seq, lab, marks, out_root / "joins.mp4")
-        info = {"window": wdef, "experiment": ex, "frames": len(seq), "joins": {k: v["id"] for k, v in best.items()}}
-        log.info("take: %d frames = %.1f s -> %s", len(seq), len(seq) / 16, out_root / "take.mp4")
+        write_video(vdir / "take.mp4", _Seq(seq), fps=16, crf=14)
+        joins_video(seq, lab, marks, vdir / "joins.mp4")
+        info = {"window": wdef, "experiment": ex, "frames": len(seq), "joins": {k: v["id"] for k, v in best.items()},
+                "join_starts": marks, "gap_len": gap_len, "forced_picks": spec.get("force_picks") or {}}
+        log.info("take: %d frames = %.1f s -> %s", len(seq), len(seq) / 16, vdir / "take.mp4")
         if loop:
             lseq, llab, lmarks = build(True)
-            write_video(out_root / "take_loop.mp4", _Seq(lseq), fps=16, crf=14)
-            write_video(out_root / "take_loop_x3.mp4", _Seq(lseq * 3), fps=16, crf=16)
-            joins_video(lseq, llab, lmarks, out_root / "joins_loop.mp4")
+            write_video(vdir / "take_loop.mp4", _Seq(lseq), fps=16, crf=14)
+            write_video(vdir / "take_loop_x3.mp4", _Seq(lseq * 3), fps=16, crf=16)
+            joins_video(lseq, llab, lmarks, vdir / "joins_loop.mp4")
             info["loop_frames"] = len(lseq)
-            log.info("loop: %d frames = %.1f s per cycle -> %s", len(lseq), len(lseq) / 16, out_root / "take_loop.mp4")
+            log.info("loop: %d frames = %.1f s per cycle -> %s", len(lseq), len(lseq) / 16, vdir / "take_loop.mp4")
         def steady(sq: list, mk: list[int], cyclic: bool, path: Path) -> None:
             off = steady_offsets(sq, mk, gap_len, cyclic=cyclic)
             write_video(path, _Shifted(_Seq(sq), off), fps=16, crf=14)
@@ -514,8 +528,8 @@ def run(args: argparse.Namespace) -> dict:
 
         if spec.get("normalize"):
             nseq, nlab, nmarks = build(False, norm=True)
-            write_video(out_root / "take_norm.mp4", _Seq(nseq), fps=16, crf=14)
-            joins_video(nseq, nlab, nmarks, out_root / "joins_norm.mp4")
+            write_video(vdir / "take_norm.mp4", _Seq(nseq), fps=16, crf=14)
+            joins_video(nseq, nlab, nmarks, vdir / "joins_norm.mp4")
             # raw | normalized, side by side, every join
             frames = []
             for mk in marks:
@@ -523,21 +537,21 @@ def run(args: argparse.Namespace) -> dict:
                     a_ = _Seq([seq[i % len(seq)]], [lab[i % len(seq)] + "  (raw)"])[0]
                     b_ = _Seq([nseq[i % len(nseq)]], [nlab[i % len(nseq)] + "  (normalized)"])[0]
                     frames.append(np.hstack([cv2.resize(a_, (360, 624)), cv2.resize(b_, (360, 624))]))
-            write_video(out_root / "joins_raw_vs_norm.mp4", frames, fps=16, crf=16)
+            write_video(vdir / "joins_raw_vs_norm.mp4", frames, fps=16, crf=16)
             if loop:
                 lseq_n, llab_n, lmarks_n = build(True, norm=True)
-                write_video(out_root / "take_loop_norm.mp4", _Seq(lseq_n), fps=16, crf=14)
-                write_video(out_root / "take_loop_norm_x3.mp4", _Seq(lseq_n * 3), fps=16, crf=16)
+                write_video(vdir / "take_loop_norm.mp4", _Seq(lseq_n), fps=16, crf=14)
+                write_video(vdir / "take_loop_norm_x3.mp4", _Seq(lseq_n * 3), fps=16, crf=16)
             info["normalization"] = norm_log
             if spec.get("steady"):
-                steady(nseq, nmarks, False, out_root / "take_norm_steady.mp4")
+                steady(nseq, nmarks, False, vdir / "take_norm_steady.mp4")
                 if loop:
-                    steady(lseq_n, lmarks_n, True, out_root / "take_loop_norm_steady.mp4")
-                    write_video(out_root / "take_loop_norm_steady_x3.mp4",
+                    steady(lseq_n, lmarks_n, True, vdir / "take_loop_norm_steady.mp4")
+                    write_video(vdir / "take_loop_norm_steady_x3.mp4",
                                 _Shifted(_Seq(lseq_n * 3), np.tile(steady_offsets(lseq_n, lmarks_n, gap_len, cyclic=True), 3)),
                                 fps=16, crf=16)
             log.info("normalized: take_norm.mp4, joins_raw_vs_norm.mp4%s", ", take_loop_norm.mp4" if loop else "")
-        (out_root / "take.json").write_text(json.dumps(info, indent=2, default=str))
+        (vdir / "take.json").write_text(json.dumps(info, indent=2, default=str))
     return {"results": results}
 
 
@@ -548,6 +562,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--server", default=None)
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--assemble-only", action="store_true", help="no rendering: re-score, re-assemble")
+    ap.add_argument("--picks", default=None, help='force seeds per join for the assembly, e.g. "4:1,8:1"')
+    ap.add_argument("--tag", default=None, help="write the assembled videos to version_<tag>/ (keeps the default ones)")
     ap.add_argument("--steady", action="store_true",
                     help="with --normalize: also *_steady takes, each join's sideways jump of the figure spread over ~3 s")
     ap.add_argument("--normalize", action="store_true",

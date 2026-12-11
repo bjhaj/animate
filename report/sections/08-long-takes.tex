@@ -1,0 +1,141 @@
+\section{Long takes}
+\label{sec:longtakes}
+
+One generation lasts about 5\,s. The piece I wanted is the beggar from \texttt{IMG\_3429} walking forward and never
+arriving: \emph{endless motion without resolution}. The motion should be labored and continuous, he should stay at
+roughly the same place on the page, and above all it should still look like the drawing. What breaks this is
+anything that reads as an event:
+\begin{itemize}
+  \item a reset to the drawing's standing pose;
+  \item a halt or a restarted step;
+  \item a stretch where the lines fade, thin or turn generic;
+  \item morphing, or the face changing identity;
+  \item the view drifting off the page.
+\end{itemize}
+
+There are two ways to make a long take from 5-second generations: \textbf{continue} a clip, generating each new
+segment from the end of the previous one, or \textbf{join} independently generated clips. I tried both. Every run
+used the clip-24 recipe's adapters and the walking prompt; each segment was rendered with several seeds and scored
+against clip~24 (ink cover, darkness, position, amount of motion, and the step across each join). The full list of
+runs is in \cref{app:longtake-runs}.
+
+\subsection{Continuing a clip}
+\label{sec:continuing}
+
+\begin{table}[t]
+  \centering
+  \caption{Continuing a clip, segment by segment (representative runs; the beggar, 3--12 segments of 81 frames).
+  Darkness is the mean depth of the marks (clip~24: 89); motion is relative to clip~24.}
+  \label{tab:continue}
+  \small
+  \begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{4.3cm}}
+    \toprule
+    Method & What happened (measured) & My assessment \\
+    \midrule
+    Single frame (each segment starts from one frame of the previous) & Ink and darkness steady, but the line
+      character drifts from segment 3 & Hatching thins, masses fade, smooth comic outlines by segments 3--6 \\
+    Multi-frame (the previous segment's last 5 or 9 frames) & Darkness 90 $\rightarrow$ 116 $\rightarrow$ 130;
+      frame-to-frame change doubles & ``Terrible at keeping the style'': increasingly black and white, the gait speeds
+      up \\
+    SVI 2.0 Pro~\cite{svi2025} (fixed anchor + previous latent), 4 steps & Motion 42--60\% of clip~24; at segment 3 the
+      view pans off the sheet onto a desk & ``So close to being really great'', but slow and leaves the page \\
+    \quad + 6 steps & Motion 65--73\%; style stable & No drift, but a studio strip appears at the left edge \\
+    \quad + re-cropped input & Off-page drift gone in all 6 runs on it (cause unclear) & The face and feet soften
+      as the pose leaves the drawing \\
+    \quad + Lightx2v at 0.5 on the high-noise expert (the SVI authors' fix) & Darkness rises to 98--99 & ``Doesn't
+      walk; a lot more style drift'' \\
+    \quad + opened with clip~24 & 14.5\,s; darkness 88--91 & \textbf{Best take}; the face loses its ambiguity in later
+      segments \\
+    \quad + dynamic anchor (re-anchored on the closest frame from 9 good clips) & No pool frame came close to the
+      generated poses after segment 2 & ``Unimpressed'' \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\Cref{tab:continue} summarizes the continuation runs. Plain continuation, from one frame or from several, drifts: each
+segment starts from generated frames, and errors accumulate. Single-frame continuation drifts slowly towards generic
+line art; multi-frame conditioning, which the base model was not trained for, darkens quickly. SVI's fixed anchor
+prevents the drift: it holds the drawing's appearance almost exactly, everywhere except where the drawing is most
+ambiguous, the face and the feet. Its continuity has a cost too: it carries motion over between segments, including a
+slow camera drift that revealed the desk under the paper, and its anchor pulls the head back towards the drawing's
+pose. The best result came from opening the take with clip~24 itself and letting SVI continue it
+(\cref{fig:longtake-fails}).
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.8\linewidth]{longtake_fails.jpg}
+  \caption{How continuation fails, 4 moments across each take. Single-frame continuation drifts to smooth comic outlines; multi-frame conditioning darkens; SVI before the fixes pans off the sheet onto a desk; even in the best SVI take (A9) the face changes across segments. \vid{long-take comparisons}}
+  \label{fig:longtake-fails}
+\end{figure}
+
+\subsection{Joining separate clips}
+\label{sec:joining}
+
+The alternative is to keep the 9 clip-24-recipe clips (\cref{sec:seeds}), which already look right, and join them. A
+join search picks, for each pair of clips, the cut where the outgoing clip's last 3 frames best match the 3 frames
+before the incoming clip's first frame (pose \emph{and} direction of motion), and an order for the 9 clips that keeps
+the worst join as small as possible. I measure every join in \emph{normal frame steps}: the image change across the
+cut divided by the median frame-to-frame change inside a clip (1.0 = an ordinary step).
+
+\begin{table}[t]
+  \centering
+  \caption{Joining the 9 clips (the beggar; 8 joins). Steps are relative to a normal frame step.}
+  \label{tab:join}
+  \small
+  \begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{4.0cm}}
+    \toprule
+    Join method & Measured & My assessment \\
+    \midrule
+    Hard cut at the best-matching frames & 2.54--3.08 steps & Visible jump \\
+    3-frame dissolve; optical-flow morph; 2 inserted flow in-betweens & The same jump, spread over 3--4 frames & ``Jarring'' \\
+    Wan first-last-frame bridge, one frame at each end (17--33 frames) & New frames lighter and sparser (ink cover 7.5\%
+      vs.\ 8.5--9\%) & Thin, fine lines; longer bridges halt and look back \\
+    Wan first-last-frame bridge, 5 + 4 context frames, 4 new & Wan ignored the end frames (3.4--5.7 steps off);
+      4.2--6.7-step jump into the incoming clip; darker & Worse than a cut \\
+    \textbf{VACE}~\cite{jiang2025vace,wanfunvace}: 8 context frames each side, 17 regenerated & Largest step per join
+      1.60--1.82; ink cover 0.88--1.05, darkness 0.94--0.98 and face detail 0.72--0.82 of the real frames & ``Pretty good''; morphing where the two
+      clips differ most \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\Cref{tab:join} summarizes the joins. Interpolating between the two clips cannot hide the cut, and \wantwo{}'s
+image-to-video model cannot land on an end frame: it was trained to start from an image, not to arrive at one. VACE,
+a model trained for masked video in-filling, is the first method that works. At each join, 8 real frames on each side
+are kept as context and 17 frames are regenerated (8 from each clip plus one new), so the walk carries through and the
+drawing changes gradually instead of at once. Our adapters load onto VACE without a mismatch (400 of 400 modules),
+and they do change its output, but only slightly: VACE follows the context frames, which already carry the style.
+
+\paragraph{Why joins still morph: a floor between independent generations.}
+\label{sec:floor}
+Across all 72 ordered pairs of the 9 clips, the best-matching cut is 2.88 normal steps on median and 2.45 at best;
+searching across most of each clip lowers this only to 2.59 and 2.36. Joining the end of one clip to the start of the
+next is worse (median 3.28), because every clip starts from the drawing's standing pose. Independent generations
+differ in pose \emph{and} in every hatch mark, so even the most similar pair is about 2.4 steps apart, and VACE must
+morph one drawing into another. Longer regenerated spans make the morph gentler, not invisible. With 25 regenerated frames per join (10 real frames
+redrawn on each side, plus 5 new) the largest steps stay at 1.61--1.89, but the face keeps much more of its detail:
+0.80--0.95 of the real frames, against 0.72--0.82 with 17. \todo{33 regenerated frames; the final choice of joins.}
+
+\subsection{Finishing the joined take and the loop}
+\label{sec:finishing}
+
+Two problems remained visible at the joins, and both could be corrected locally, touching only the regenerated frames:
+\begin{itemize}
+  \item \textbf{Paper and ink.} The VACE frames' paper ran up to 4--5 grey levels darker than the real frames around
+  them, and their marks up to 5\% lighter. I estimate each generated frame's paper (a max-filter removes the ink,
+  then a blur) and its ink as a soft opacity, replace the paper with the real frames' paper (blending from one
+  clip's into the next across the join), and match the ink darkness with a gentle gain.
+  \item \textbf{Sideways jolts.} Each seed places the figure a little differently on the page; across five of the
+  joins his centre shifts by 13--24\,px, which VACE resolves within one second. Re-timing that shift as a slow glide
+  over about three seconds reduces the largest one-second sideways movement from 27\,px to 18\,px.
+\end{itemize}
+A closing join from the last clip back into the first, entered mid-stride, makes the take a seamless loop of
+23.9\,s per cycle (largest step 1.80; face detail 0.93 of the real frames).
+\todo{Join 4 re-cut and the final versions.}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{vace_join.jpg}
+  \caption{One VACE join (clip 24 $\rightarrow$ seed 11): 3 real frames of each clip around 7 of the 17 regenerated frames; top as generated, bottom with the paper and ink matched to the real frames. \vid{joins, raw vs.\ normalized}}
+  \label{fig:vacejoin}
+\end{figure}

@@ -63,8 +63,9 @@ Contrary to the original plan, explore mode became the main mode (\cref{sec:exp-
 
 \subsection{Related work}
 \paragraph{Animating drawings.} ToonCrafter~\cite{xing2024tooncrafter} generates cartoon inbetweens from two keyframes.
-This project's original direction was keyframe inbetweening; it was set aside because my drawings are standalone
-poses, not sequences.
+Animated Drawings~\cite{smith2023animated} rigs a figure drawing and moves it with motion capture, warping the drawing
+as a 2D mesh. This project's original direction was keyframe inbetweening; it was set aside because my drawings are
+standalone poses, not sequences (\cref{sec:whyi2v}).
 
 \paragraph{Personalizing video models.} AnimateDiff~\cite{guo2024animatediff} adds motion modules to a personalized
 image model; here, a pretrained video model is personalized instead.
@@ -74,5 +75,11 @@ silhouette and crease lines~\cite{grabli2010freestyle} and hatching whose densit
 form~\cite{praun2001hatching}. I use these ideas to generate training data, not as the final renderer.
 
 \paragraph{Long videos.} Video textures~\cite{schodl2000videotextures} make endless video by jumping between frames
-that match. Stable Video Infinity~\cite{svi2025} trains adapters that let Wan continue a video segment by segment
-while correcting its own accumulated errors. Both inform the long take in \cref{sec:showcase}.
+that match. Stable Video Infinity (SVI)~\cite{svi2025} trains adapters that let Wan continue a video segment by
+segment, conditioned on a fixed anchor image and the end of the previous segment. VACE~\cite{jiang2025vace} adds a
+context adapter to Wan for masked video generation and editing: given a video with some frames known and others
+masked, it fills in the masked ones; community workflows use it to join separately generated clips. All three inform
+the long takes in \cref{sec:longtakes}.
+
+\paragraph{Commercial systems.} Hosted image-to-video services such as Kling~\cite{kling} are not open and cannot be
+adapted; I use one as a reference point for what is available off the shelf (\cref{sec:compare}).

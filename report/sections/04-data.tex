@@ -7,7 +7,12 @@ figures and faces: old men, beggars, hooded and cloaked figures, busts. Most are
 cross-hatching and heavy black masses. No drawing is part of a sequence: there is no hand-drawn animation to learn
 from, which is the central constraint of the project.
 
-\todo{Figure \texttt{corpus\_grid.pdf}: 8--12 drawings from the train split.}
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{corpus_grid.jpg}
+  \caption{Examples from the corpus of 73 ink drawings.}
+  \label{fig:corpus}
+\end{figure}
 
 \subsection{Preparation}
 Each photo is cleaned automatically (\texttt{data\_prep/clean.py}, \texttt{configs/prep.yaml}):
@@ -23,7 +28,7 @@ Two variants are kept: grayscale, which preserves ink wash and pen pressure, and
 grayscale. Drawings are then padded, never distorted, to $832\times480$ (landscape) or $480\times832$ (portrait),
 choosing the orientation per drawing so that tall figures are not shrunk onto a 16:9 canvas.
 
-\todo{Figure \texttt{prep\_before\_after.pdf}: raw photo $\rightarrow$ cleaned, for 2--3 drawings.}
+
 
 \paragraph{Inference uses the photo, not the cleaned drawing.} A finding from Dec~6 changed what is fed to the model at
 inference (\cref{sec:exp-input}). The pipeline now hands ComfyUI the original photo, which ComfyUI centre-crops and
@@ -32,9 +37,10 @@ resizes itself. The cleaned versions are used only for training.
 \subsection{Split}
 The drawings are split once, by drawing, with a fixed seed: 55 train, 7 validation and 11 test. Every training
 clip made from a drawing stays in that drawing's split, so test drawings are never seen in training. In practice,
-the artist chose to do all inference experiments on a single expressive drawing (a hunched beggar with a cane and a
-bowl, \texttt{IMG\_3429}), plus the drawings selected for the final pieces. The validation and test splits served as a
-guarantee that those drawings were unseen, not as a large evaluation set (\cref{sec:limitations}).
+I ran the diagnostic experiments and the long takes on a single expressive drawing (a hunched beggar with a cane and
+a bowl, \texttt{IMG\_3429}), and the headline comparison on three drawings (\cref{sec:compare}). The validation and
+test splits served as a guarantee that drawings were unseen, not as a large evaluation set
+(\cref{sec:limitations}).
 
 \subsection{Procedural ink renders (for the structural adapter)}
 \label{sec:data-blender}
@@ -98,5 +104,9 @@ drawings.
   This turned out to matter (\cref{sec:exp-l}).
 \end{itemize}
 
-\todo{Figure \texttt{blender\_frames.pdf}: 3 clips $\times$ 4 frames (arm raise, bend, walk with staff), showing masses
-and folds changing.}
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.72\linewidth]{blender_frames.jpg}
+  \caption{Training data for the structural adapter L: shading, folds and hatching are recomputed from the geometry in every frame.}
+  \label{fig:blender}
+\end{figure}

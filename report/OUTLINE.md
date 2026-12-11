@@ -152,8 +152,18 @@ renders); headline results (vs base and Kling; low-noise placement keeps motion;
 
 ---
 
-**Open decisions:**
-- Does 7.3 stay in the main text or move partly to the appendix?
-- Is §3 its own section, or part of §5?
-- Do §8's tables need all runs, or only the representative ones?
-- Which still frames go in Figs 5 and 6?
+**Decided (Dec 10):**
+- §7.3: headlines in the main text (one paragraph + key number each, ~1 p), full setups and tables in the appendix.
+- §3 "Why image-to-video": its own short section.
+- §8 tables: representative runs only; every run listed in the appendix.
+
+- Order of the results sections: single clips (§7) → long takes (§8) → final pieces (§9).
+- Videos in the PDF: frame strips, grids, crops, overlays and plots, each with a QR / link (YouTube unlisted;
+  project page TBD). Placeholders until the comparison clips and uploads exist.
+- Author: **Baaz Singh Jhaj**; chair Dr. Pavan Turaga. First person ("I").
+- AI note: Claude Code was used. I did the design, direction, experiment choices and evaluation; Claude did the
+  implementation (and drafting assistance).
+- Self-distillation goes in Future Work, with a concrete design.
+- Slides come after the report.
+
+**Still open:** which still frames go in Figs 5 and 6; the 3 comparison drawings, their prompts and the Kling protocol.

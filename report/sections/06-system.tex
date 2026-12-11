@@ -1,10 +1,6 @@
 \section{System}
 \label{sec:system}
 
-\todo{Figure \texttt{pipeline.pdf}: photo $\rightarrow$ ComfyUI [high-noise expert + Lightx2v] $\rightarrow$
-[low-noise expert + Lightx2v + S + L] $\rightarrow$ VAE decode $\rightarrow$ frames $\rightarrow$ assembly; training
-path: drawings $\rightarrow$ warp clips / Blender renders $\rightarrow$ musubi-tuner $\rightarrow$ LoRA files.}
-
 \subsection{Running on ASU Sol}
 Everything heavy runs as Slurm jobs on Sol's public partition, on single A100 GPUs: training, inference batches,
 rendering the Blender dataset (as a CPU array job) and evaluation.
@@ -58,8 +54,12 @@ The tools:
   \item \textbf{Sweep} (\texttt{infer/sweep.py}): a YAML list of variants (mode, adapters and strengths, CFG, steps,
   handover) $\times$ seeds. It is split across GPUs as a Slurm array, balanced by expected cost. It produces grids
   with each tile labelled by its settings, and a motion report against a reference variant.
-  \item \textbf{Loop and long take} (\texttt{infer/loop.py}, \texttt{infer/longtake.py}): assemble many clips into
-  one continuous piece (\cref{sec:showcase}).
+  \item \textbf{Long takes} (\texttt{infer/longtake.py}): segment-by-segment generation (single-frame, multi-frame or
+  SVI continuation), several seeds per segment scored against a reference clip, resumable.
+  \item \textbf{VACE joiner} (\texttt{infer/vace\_join.py}): regenerates the frames around each cut between clips,
+  scores the candidates, assembles the take or a loop, and optionally re-lights and steadies the joins
+  (\cref{sec:longtakes}).
+  \item \textbf{Join editor}: a local browser page to scrub, overlay and measure candidate cut points by hand.
 \end{itemize}
 
 \paragraph{How results were judged.} For visual judgments, the artist watched labelled side-by-side videos and wrote
