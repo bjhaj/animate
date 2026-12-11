@@ -41,10 +41,12 @@
 \maketitle
 
 \begin{abstract}
-\todo{Write last (Dec 5--6). 150--200 words: problem (one ink drawing + a prompt $\rightarrow$ a clip that looks
-hand-drawn by the artist); approach (\wantwo{} I2V-A14B, style LoRA on the low-noise expert only, trained on
-synthetic motion clips made from 73 drawings); key findings (motion retention vs.\ \wanone{}, style drift base vs.\
-LoRA on held-out drawings); deliverables (pipeline on Sol, LoRA, finished pieces).}
+\todo{Write last. 150--200 words: goal (one ink drawing + a prompt $\rightarrow$ a clip that looks drawn by the
+artist); approach (\wantwo{} I2V-A14B, adapters on the low-noise expert only: a style adapter from synthetic motion
+clips of 55 drawings, a structural adapter from procedural Blender ink renders); key findings (low-noise placement
+keeps 86--103\% of figure motion vs.\ about 28\% for a full-range \wanone{} LoRA; the 4-step distilled sampler gives
+real walking where the 20-step sampler ripples in place; input resampling matters; L adds redrawn hatching and cloth
+motion per the artist); deliverables (pipeline on Sol, adapters, a continuous long take and further pieces).}
 \end{abstract}
 
 \input{sections/01-introduction}
@@ -57,7 +59,6 @@ LoRA on held-out drawings); deliverables (pipeline on Sol, LoRA, finished pieces
 \input{sections/08-limitations}
 \input{sections/09-conclusion}
 
-\nocite{*}  % TEMP: list all refs while the sections have no \cite yet; remove once they do
 \bibliographystyle{plainnat}
 \bibliography{refs}
 

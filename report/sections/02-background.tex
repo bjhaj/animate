@@ -1,24 +1,78 @@
 \section{Background}
 \label{sec:background}
 
-% Keep it short (1-1.5 pages): just enough for the method to make sense.
+\subsection{Video diffusion with flow matching}
+Modern video generators are trained with flow matching~\cite{lipman2023flow,liu2023rectified}.
 
-\subsection{Video diffusion and flow matching}
-% Rectified flow / flow matching \cite{lipman2023flow,liu2023rectified}; noise level sigma in [0,1];
-% the timestep "shift" that spends more steps at high noise \cite{esser2024scaling}. We use shift 5 at inference.
-\todo{Flow matching in two paragraphs; define noise level and shift.}
+\paragraph{Training.} A clean video latent $x_0$ is mixed with Gaussian noise $\epsilon$ at a noise level
+$\sigma\in[0,1]$:
+\begin{equation}
+  x_\sigma = (1-\sigma)\,x_0 + \sigma\,\epsilon .
+\end{equation}
+The network learns the velocity $v = \epsilon - x_0$ that points from data to noise.
+
+\paragraph{Sampling.} Generation integrates this velocity from $\sigma=1$ (pure noise) to $\sigma=0$ over a schedule of
+steps. A timestep \emph{shift}~\cite{esser2024scaling} bends the schedule so that more steps are spent at high noise,
+where large-scale structure is decided. \wantwo{}'s image-to-video model uses shift~5 at inference. Training can use
+a different shift, because it changes only how often each noise level is sampled.
+
+\paragraph{Guidance.} Classifier-free guidance (CFG) runs the model twice per step, with the prompt and with a negative
+prompt, and pushes the result away from the negative. At CFG~$=1$ only the positive branch runs, so the negative prompt
+has no effect.
 
 \subsection{Wan image-to-video models}
-% Wan \cite{wan2025}: 2.1 I2V-14B (single model, CLIP-vision + text conditioning).
-% Wan 2.2 I2V-A14B: two 14B experts (mixture of experts by noise level). The high-noise expert handles the
-% noisiest steps (layout, motion); the low-noise expert refines detail. Official handover at t = 0.9.
-\todo{Describe 2.1 vs.\ 2.2 and the two-expert split; a small diagram helps (figure: noise axis with the handover).}
+Wan~\cite{wan2025} is a family of open-weight video diffusion transformers that operate in the latent space of a
+causal 3D VAE. The VAE compresses the first frame alone, then every further four frames into one latent frame, so clip
+lengths are of the form $4n+1$ (we use 81 frames at 16\,fps, about 5\,s).
+
+For image-to-video, the conditioning image is encoded and concatenated to the noisy latent together with a mask that
+marks which latent frames are given.
+
+\begin{itemize}
+  \item \textbf{\wanone{} I2V-14B} is a single 14B model.
+  \item \textbf{\wantwo{} I2V-A14B} uses two 14B experts, selected by noise level. The \emph{high-noise expert} runs
+  the first part of the schedule, where layout and motion are formed. The \emph{low-noise expert} finishes it, where
+  edges, texture and detail are formed. Only one expert runs per step, so the cost per step is that of a single 14B
+  model. Wan's official boundary between the experts is $\sigma=0.9$.
+\end{itemize}
+The split is by noise level. It is not a guaranteed separation of ``motion'' from ``appearance'', and I treat it as a
+useful tendency rather than a fact.
 
 \subsection{LoRA adaptation}
-% LoRA \cite{hu2022lora}: low-rank updates to attention/MLP weights; rank, alpha, strength at inference.
-\todo{One paragraph.}
+LoRA~\cite{hu2022lora} freezes a pretrained weight matrix $W$ and learns a low-rank update:
+\begin{equation}
+  W' = W + s\,\tfrac{\alpha}{r}\,BA,
+\end{equation}
+\begin{itemize}
+  \item $B\in\mathbb{R}^{d\times r}$ and $A\in\mathbb{R}^{r\times k}$ are the learned low-rank factors;
+  \item $r$ is the rank and $\alpha$ a scaling constant;
+  \item $s$ is the \emph{strength} chosen at inference.
+\end{itemize}
+Adapters are small (hundreds of MB here) and can be stacked: two LoRAs on the same weights simply add their updates.
+In \wantwo{} each expert is a separate network, so a LoRA is trained for, and loaded into, one expert.
 
-\subsection{Step distillation (Lightx2v)}
-% 4-step distilled LoRAs for Wan 2.2 (one per expert) \cite{lightx2v}; trade-off: speed and crisp output vs.\
-% diversity / fine motion; distillation background \cite{yin2024dmd}. Our "explore" vs "final" render modes.
-\todo{One paragraph; define explore mode (Lightx2v, 4 steps, CFG 1) and final mode (20 steps, CFG 3.5).}
+\subsection{Step distillation}
+Sampling a 14B video model takes minutes per clip. Distilled samplers trained to match the full model in a few
+steps~\cite{yin2024dmd} cut this sharply. LightX2V~\cite{lightx2v} provides 4-step distillation LoRAs for both
+\wantwo{} experts, used at CFG~1. I use two render modes:
+\begin{itemize}
+  \item \textbf{Explore mode:} Lightx2v, 4 steps (2 high-noise + 2 low-noise), CFG~1, about 1\,min per clip on an A100.
+  \item \textbf{Final mode:} no Lightx2v, 20 steps (10 + 10), CFG~3.5, about 6\,min per clip.
+\end{itemize}
+Contrary to the original plan, explore mode became the main mode (\cref{sec:exp-modes}).
+
+\subsection{Related work}
+\paragraph{Animating drawings.} ToonCrafter~\cite{xing2024tooncrafter} generates cartoon inbetweens from two keyframes.
+This project's original direction was keyframe inbetweening; it was set aside because my drawings are standalone
+poses, not sequences.
+
+\paragraph{Personalizing video models.} AnimateDiff~\cite{guo2024animatediff} adds motion modules to a personalized
+image model; here, a pretrained video model is personalized instead.
+
+\paragraph{Ink-like rendering of 3D scenes.} Non-photorealistic rendering produces ink-like images from geometry, with
+silhouette and crease lines~\cite{grabli2010freestyle} and hatching whose density follows tone and
+form~\cite{praun2001hatching}. I use these ideas to generate training data, not as the final renderer.
+
+\paragraph{Long videos.} Video textures~\cite{schodl2000videotextures} make endless video by jumping between frames
+that match. Stable Video Infinity~\cite{svi2025} trains adapters that let Wan continue a video segment by segment
+while correcting its own accumulated errors. Both inform the long take in \cref{sec:showcase}.

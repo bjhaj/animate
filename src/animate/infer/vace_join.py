@@ -21,6 +21,7 @@ Every join is conditioned on the original clips only (no recursion).
 Spec YAML: name, plan (take YAML), joins ("all" or [[A, B], ...] consecutive in the plan), windows
 [{context, replace, new}], experiments [{id, S, L, reference, lightx2v, steps, cfg, shift}], seeds, prompt,
 assemble: {window: i, experiment: id} (optional: build take.mp4 from the best seed per join),
+recut: {join: {out, in, seeds}} (optional: new cut points for one join; only it re-renders),
 loop: {out: i, in: j} (optional, with joins: all: a closing join from the last clip's frame i back into the first
 clip's frame j, entered mid-stride; writes take_loop.mp4 (one cycle) and take_loop_x3.mp4 too).
 Outputs, outputs/vace/<name>/: frames/ (sources), <job>/ (frames, clip.mp4, job.json), transitions/ (per job:
@@ -113,6 +114,127 @@ def evaluate(gen: list[Path], ctx: list[Path], a_last: np.ndarray, b_first: np.n
     return m
 
 
+# ---- paper / ink normalization of the generated frames (optional; the raw frames are kept) ----
+
+def paper_map(img: np.ndarray) -> np.ndarray:
+    """The paper under the drawing: per channel, a max-filter removes the (dark) ink, a blur smooths what's left.
+    Done at 1/4 size (fast); float RGB in 0..255."""
+    h, w = img.shape[:2]
+    small = cv2.resize(img, (w // 4, h // 4), interpolation=cv2.INTER_AREA).astype(np.float32)
+    bg = cv2.dilate(small, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
+    bg = cv2.GaussianBlur(bg, (0, 0), 4)
+    return cv2.resize(bg, (w, h), interpolation=cv2.INTER_LINEAR)
+
+
+def ink_alpha(img: np.ndarray, paper: np.ndarray) -> np.ndarray:
+    """Soft ink opacity 0..1 (how much darker than its paper each pixel is): fine hatching keeps its greys."""
+    g = cv2.cvtColor(img.astype(np.float32), cv2.COLOR_RGB2GRAY)
+    gp = cv2.cvtColor(paper.astype(np.float32), cv2.COLOR_RGB2GRAY)
+    return np.clip(1.0 - g / np.maximum(gp, 1.0), 0.0, 1.0)
+
+
+def ink_darkness(alpha: np.ndarray) -> float:
+    m = alpha > 0.15
+    return float(alpha[m].mean()) if m.any() else 0.0
+
+
+def normalize_gap(gen: list[Path], a_refs: list[Path], b_refs: list[Path], out_dir: Path) -> tuple[list[Path], dict]:
+    """Re-light the generated frames of one join: their paper is replaced by the real frames' paper (A's, blending into
+    B's across the gap: no flicker, no colour shift), and their ink darkness is matched to the real frames' (one gain
+    per frame, capped). Only the generated frames change; their marks stay where VACE put them."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    def ref(paths):
+        imgs = [read_rgb(p).astype(np.float32) for p in paths]
+        pm = [paper_map(i) for i in imgs]
+        return np.mean(pm, axis=0), float(np.mean([ink_darkness(ink_alpha(i, q)) for i, q in zip(imgs, pm, strict=True)]))
+
+    pa, da = ref(a_refs)
+    pb, db = ref(b_refs)
+    out, rec = [], {"paper_before": [], "paper_after": [], "dark_before": [], "dark_after": [], "gain": []}
+    n = len(gen)
+    for i, gp in enumerate(gen):
+        t = (i + 1) / (n + 1)
+        img = read_rgb(gp).astype(np.float32)
+        pg = paper_map(img)
+        alpha = ink_alpha(img, pg)
+        p_t = (1 - t) * pa + t * pb
+        d_t = (1 - t) * da + t * db
+        d_i = ink_darkness(alpha)
+        gain = float(np.clip(d_t / d_i, 0.75, 1.3)) if d_i > 0 else 1.0
+        a2 = np.clip(alpha * gain, 0.0, 1.0)
+        res = np.clip(p_t * (1.0 - a2)[..., None] + 0.5, 0, 255).astype(np.uint8)
+        dst = out_dir / f"{i:03d}.png"
+        cv2.imwrite(str(dst), cv2.cvtColor(res, cv2.COLOR_RGB2BGR))
+        out.append(dst)
+        rec["paper_before"].append(round(float(pg.mean()), 1))
+        rec["paper_after"].append(round(float(p_t.mean()), 1))
+        rec["dark_before"].append(round(d_i, 3))
+        rec["dark_after"].append(round(ink_darkness(a2), 3))
+        rec["gain"].append(round(gain, 3))
+    rec["paper_ref"] = [round(float(pa.mean()), 1), round(float(pb.mean()), 1)]
+    rec["dark_ref"] = [round(da, 3), round(db, 3)]
+    return out, rec
+
+
+# ---- steadying: spread each join's sideways jump of the figure over a few seconds ----
+
+def figure_x(img: np.ndarray) -> float:
+    """Horizontal centre of the figure's ink (above the floor shadow)."""
+    g = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
+    bg = cv2.medianBlur(g, 31).astype(np.float32)
+    xs = np.nonzero(((bg - g.astype(np.float32)) > 40)[150:700])[1]
+    return float(xs.mean()) if len(xs) else float("nan")
+
+
+def steady_offsets(seq: list, marks: list[int], gap_len: int, glide: int = 48, cyclic: bool = False,
+                   max_shift: float = 28.0) -> np.ndarray:
+    """Per-frame horizontal shift (px). Each seed puts the figure a little elsewhere on the page and VACE slides him
+    across the difference within the join (~1 s): a jolt. Here that shift Delta is measured (figure x over 8 frames
+    after the join vs 8 before) and re-timed: the frames get -Delta*(ramp across the gap - smoothstep over `glide`
+    frames), so he moves Delta over ~3 s instead. Zero before each join and again after the glide: no build-up, and
+    his natural sway is untouched."""
+    n = len(seq)
+    xs = np.array([figure_x(_Seq([seq[i]])[0]) for i in range(n)])
+    off = np.zeros(n)
+    for m in marks:
+        x_a = float(np.nanmean([xs[(m - 1 - t) % n] for t in range(8)]))
+        x_b = float(np.nanmean([xs[(m + gap_len + t) % n] for t in range(8)]))
+        delta = x_b - x_a
+        if abs(delta) < 2.0:
+            continue
+        progress = 0.0                     # how far through the jump each frame actually is (measured, monotonic)
+        for k in range(gap_len + glide):
+            i = m + k
+            if i >= n and not cyclic:
+                break
+            if k < gap_len:
+                progress = max(progress, float(np.clip((xs[i % n] - x_a) / delta, 0.0, 1.0)))
+            else:
+                progress = 1.0
+            u = (k + 1) / (gap_len + glide)
+            off[i % n] += -delta * (progress - (3 * u * u - 2 * u ** 3))
+    return np.clip(off, -max_shift, max_shift)
+
+
+class _Shifted:
+    """Frames of a _Seq shifted sideways (paper edge replicated: the margins are blank paper)."""
+
+    def __init__(self, base, off: np.ndarray):
+        self.base, self.off = base, off
+
+    def __len__(self) -> int:
+        return len(self.base)
+
+    def __getitem__(self, i: int) -> np.ndarray:
+        img = self.base[i]
+        if abs(self.off[i]) < 0.25:
+            return img
+        m = np.float32([[1, 0, self.off[i]], [0, 1, 0]])
+        return cv2.warpAffine(img, m, (img.shape[1], img.shape[0]), flags=cv2.INTER_LINEAR,
+                              borderMode=cv2.BORDER_REPLICATE)
+
+
 def render(client, template: dict, job: dict, out_dir: Path, cfg: dict) -> None:
     """Upload the known frames, build the VACE graph, run it, save frames + clip + job.json."""
     from animate.infer.workflow import OUTPUT_TITLE, build_prompt, node_by_title, set_vace_control
@@ -141,6 +263,10 @@ def render(client, template: dict, job: dict, out_dir: Path, cfg: dict) -> None:
 def run(args: argparse.Namespace) -> dict:
     cfg = load_config(args.config)
     spec = load_spec(args.spec)
+    if getattr(args, "normalize", False):
+        spec["normalize"] = True
+    if getattr(args, "steady", False):
+        spec["steady"] = True
     plan = load_take(spec["plan"])
     name = run_batch.safe_id(spec["name"])
     out_root = Path(cfg["paths"]["outputs"]) / "vace" / name
@@ -155,6 +281,12 @@ def run(args: argparse.Namespace) -> dict:
     loras = {"S": plan.get("lora"), "L": plan.get("lora2")}
     prompt = spec.get("prompt") or plan["prompts"][0]
 
+    # recut: {join: {out, in, seeds}}: move one join's cut points (its own job ids carry them, so nothing stale is
+    # re-used; every other join's renders are), e.g. to swap a join that morphs too much for a gentler one.
+    recut = {int(k): v for k, v in (spec.get("recut") or {}).items()}
+    for k, rc in recut.items():
+        a, b = pairs[k - 1]
+        plan["clips"][a]["out"], plan["clips"][b]["in"] = int(rc["out"]), int(rc["in"])
     joinlist = [(k, a, b, int(plan["clips"][a]["out"]), int(plan["clips"][b]["in"])) for k, (a, b) in enumerate(pairs, 1)]
     loop = spec.get("loop")
     if loop:
@@ -176,8 +308,10 @@ def run(args: argparse.Namespace) -> dict:
         for wi, w in enumerate(spec["windows"]):
             ka, gap, kb = window_items(a_out, b_in, w)
             for e in spec["experiments"]:
-                for seed in spec["seeds"]:
+                for seed in (recut[k].get("seeds", spec["seeds"]) if k in recut else spec["seeds"]):
                     jid = (f"j{k:02d}_{a}-{b}_w{w['context']}-{w['replace']}-{w['new']}_{e['id']}_s{seed}")
+                    if k in recut:
+                        jid += f"_o{a_out}i{b_in}"
                     job = {"id": run_batch.safe_id(jid), "join": k, "a": a, "b": b, "a_out": a_out, "b_in": b_in,
                            "window": wi, "w": w, "exp": e["id"], "seed": seed, "a_idx": ka, "gap": gap, "b_idx": kb,
                            "prompt": prompt, "steps": int(e["steps"]), "cfg": float(e["cfg"]),
@@ -306,7 +440,26 @@ def run(args: argparse.Namespace) -> dict:
             cn = len(j["a_idx"])
             return sorted((out_root / j["id"] / "frames").glob("*.png"))[cn:cn + j["gap"]]
 
-        def build(as_loop: bool) -> tuple[list, list, list]:
+        norm_log: dict = {}
+
+        def gap_frames(k: int, a_refs: list[Path], b_refs: list[Path], norm: bool) -> list[Path]:
+            gen = gen_of(k)
+            if not norm:
+                return gen
+            out, rec = normalize_gap(gen, a_refs, b_refs, out_root / "normalized" / best[k]["id"])
+            norm_log[k] = rec
+            return out
+
+        def build(as_loop: bool, norm: bool = False) -> tuple[list, list, list]:
+            spans = []
+            for p, c in enumerate(order):
+                cin = int(plan["clips"][c]["in"]) + (r_ if p > 0 else 0)
+                cout = int(plan["clips"][c]["out"]) - (r_ if p < len(order) - 1 else 0)
+                if as_loop and p == 0:
+                    cin = int(loop["in"]) + r_
+                if as_loop and p == len(order) - 1:
+                    cout = int(loop["out"]) - r_
+                spans.append((c, cin, cout))
             seq, lab, marks = [], [], []
             for p, c in enumerate(order):
                 cin = int(plan["clips"][c]["in"]) + (r_ if p > 0 else 0)
@@ -318,14 +471,17 @@ def run(args: argparse.Namespace) -> dict:
                 if cin > cout:
                     raise SystemExit(f"assemble: clip {c} too short for replace={r_}")
                 if p > 0:
-                    gen = gen_of(p)
+                    pc, _pin, pout = spans[p - 1]
+                    gen = gap_frames(p, files[pc][pout - 2:pout + 1], files[c][cin:cin + 3], norm)
                     marks.append(len(seq))
                     seq += [("f", g) for g in gen]
                     lab += [f"join {p}: VACE"] * len(gen)
                 seq += [("f", f) for f in files[c][cin:cout + 1]]
                 lab += [c] * (cout - cin + 1)
             if as_loop:                          # the closing join, then the cycle starts again
-                gen = gen_of(len(joinlist))
+                lc, _lin, lout = spans[-1]
+                fc, fin, _fout = spans[0]
+                gen = gap_frames(len(joinlist), files[lc][lout - 2:lout + 1], files[fc][fin:fin + 3], norm)
                 marks.append(len(seq))
                 seq += [("f", g) for g in gen]
                 lab += [f"join {len(joinlist)} (loop): VACE"] * len(gen)
@@ -351,7 +507,37 @@ def run(args: argparse.Namespace) -> dict:
             joins_video(lseq, llab, lmarks, out_root / "joins_loop.mp4")
             info["loop_frames"] = len(lseq)
             log.info("loop: %d frames = %.1f s per cycle -> %s", len(lseq), len(lseq) / 16, out_root / "take_loop.mp4")
-        (out_root / "take.json").write_text(json.dumps(info, indent=2))
+        def steady(sq: list, mk: list[int], cyclic: bool, path: Path) -> None:
+            off = steady_offsets(sq, mk, gap_len, cyclic=cyclic)
+            write_video(path, _Shifted(_Seq(sq), off), fps=16, crf=14)
+            info.setdefault("steady_max_shift_px", {})[path.name] = round(float(np.abs(off).max()), 1)
+
+        if spec.get("normalize"):
+            nseq, nlab, nmarks = build(False, norm=True)
+            write_video(out_root / "take_norm.mp4", _Seq(nseq), fps=16, crf=14)
+            joins_video(nseq, nlab, nmarks, out_root / "joins_norm.mp4")
+            # raw | normalized, side by side, every join
+            frames = []
+            for mk in marks:
+                for i in range(mk - 24, mk + gap_len + 24):
+                    a_ = _Seq([seq[i % len(seq)]], [lab[i % len(seq)] + "  (raw)"])[0]
+                    b_ = _Seq([nseq[i % len(nseq)]], [nlab[i % len(nseq)] + "  (normalized)"])[0]
+                    frames.append(np.hstack([cv2.resize(a_, (360, 624)), cv2.resize(b_, (360, 624))]))
+            write_video(out_root / "joins_raw_vs_norm.mp4", frames, fps=16, crf=16)
+            if loop:
+                lseq_n, llab_n, lmarks_n = build(True, norm=True)
+                write_video(out_root / "take_loop_norm.mp4", _Seq(lseq_n), fps=16, crf=14)
+                write_video(out_root / "take_loop_norm_x3.mp4", _Seq(lseq_n * 3), fps=16, crf=16)
+            info["normalization"] = norm_log
+            if spec.get("steady"):
+                steady(nseq, nmarks, False, out_root / "take_norm_steady.mp4")
+                if loop:
+                    steady(lseq_n, lmarks_n, True, out_root / "take_loop_norm_steady.mp4")
+                    write_video(out_root / "take_loop_norm_steady_x3.mp4",
+                                _Shifted(_Seq(lseq_n * 3), np.tile(steady_offsets(lseq_n, lmarks_n, gap_len, cyclic=True), 3)),
+                                fps=16, crf=16)
+            log.info("normalized: take_norm.mp4, joins_raw_vs_norm.mp4%s", ", take_loop_norm.mp4" if loop else "")
+        (out_root / "take.json").write_text(json.dumps(info, indent=2, default=str))
     return {"results": results}
 
 
@@ -362,6 +548,10 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--server", default=None)
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--assemble-only", action="store_true", help="no rendering: re-score, re-assemble")
+    ap.add_argument("--steady", action="store_true",
+                    help="with --normalize: also *_steady takes, each join's sideways jump of the figure spread over ~3 s")
+    ap.add_argument("--normalize", action="store_true",
+                    help="also write *_norm takes: VACE frames re-lit to the real frames' paper and ink darkness")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     run(args)

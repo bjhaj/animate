@@ -3,6 +3,41 @@
 One entry per experiment: question, setup, job IDs, where the outputs are, the artist's assessment, decision.
 (Sprint plan §0.1 item 6.) Newest first.
 
+## 2026-12-10 (evening) · VACE joins of the 9 clip-24-recipe clips
+
+**Setup.** Wan 2.2 Fun VACE A14B, fp8 (`slurm/download_vace.sh`), core ComfyUI graph `wan22_vace_join.api.json`
+(20 steps split 10/10, CFG 3.5, shift 5, Lightx2v off). At each join, `context` real frames on each side are kept and a
+gap of 2*replace + new frames is generated (mask 1 = generate). `src/animate/infer/vace_join.py`, specs in
+`configs/vace/`. The 9 source clips and the join-search order and cuts are in `configs/takes/beggar_pool.yaml`.
+Videos: `docs/media_catalog.md` §2.
+
+**LoRA check.** S and L match the VACE low-noise model 400/400 modules (100%), as on I2V.
+
+**Baseline (test join clip24 f65 -> seed11 f26, a 2.3-step hard cut on this measure).** All 4 variants: steps through
+the gap 0.7-1.8, no stall; 33 window (8 + 17 + 8): max 1.56 / 1.82, ink 1.00-1.05, darkness 0.94-0.96, face detail 0.82-0.83;
+25 window: face 0.59-0.70. Artist: "looks amazing." -> 33 window.
+
+**LoRA ablation (33 window).** E0 / S 0.25 / L 0.5 / S+L / S 0.5 + L 0.5 / reference image: max step 1.53-1.63, face
+0.78-0.83. The LoRAs act (generated frames differ by 2.3-5.9 grey levels, growing with strength) but with negligible
+effect: VACE is driven by the context frames. -> E0.
+
+**Full take (8 joins x 2 seeds).** 431 frames, 26.9 s. The seed score first summed the excess over a normal step and
+kept slow-then-jumping seeds at 5 joins (worst 2.35); with the largest jump weighted most, the worst join is 1.82 (hard
+cuts 2.54-3.08). Loop: closing join seed21 f59 -> clip24 f30, max 1.80, face 0.93; cycle 23.9 s.
+Artist: "overall decent" but line-thickness differences and some unnatural jumps/morphing. "VACE bridges similar
+frames well but distorts when the endpoints are far apart."
+
+**Why.** Across all 72 pairs of the 9 clips, the best-matching cut is 2.88 normal steps on median and 2.45 at best (2.36
+with a wider search; end -> start of the next clip: 3.28 / 2.78). Independent generations differ in pose and in every
+hatch mark; VACE must morph one drawing into another.
+
+**Post-processing (local, VACE frames only).** `--normalize`: paper replaced by the real frames' paper (blended A -> B),
+ink darkness matched (gain 0.99-1.08); the VACE frames' paper had been up to 4-5 levels darker and their ink up to 5%
+lighter. `--steady`: each join's sideways shift of the figure (13-24 px at joins 1, 2, 4, 7, 8) re-timed to glide over
+~3 s; the worst 1-s sideways shift drops from 27 to 18 px (take). Artist on the normalized take: "pretty good"; the loop
+"looks pretty good"; join 4 (seed13 -> seed22) morphs too much -> re-cut (2.79 -> 2.60 steps, 4 seeds,
+`beggar_pool_loop_v2.yaml`). Longer gaps (25 / 33 generated) queued: `beggar_pool_long{,33}.yaml`.
+
 ## 2026-12-08 · Long take, round 2: SVI fixes (A2-A6h)
 
 All SVI, 3 segments x 3 seeds, scored against clip 24. Kept segments 1 / 2 / 3:

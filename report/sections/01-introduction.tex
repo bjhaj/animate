@@ -1,23 +1,57 @@
 \section{Introduction}
 \label{sec:intro}
 
-% Sources: docs/design-doc.md (Overview, Scope and non-goals).
-% Points to make:
-%  - Goal: draw one pose in ink, write a short motion prompt, get a clip that looks like I drew every frame.
-%  - Why it is hard: general I2V models animate the drawing but drift toward generic line art as the clip goes on
-%    (line weight, hatching, faces get "redrawn"); and on ink drawings, motion prompts often become camera moves.
-%  - Core claim tested: a model adapted on a small set of one artist's drawings holds that artist's line quality
-%    across a clip better than the base model, without losing motion.
-%  - Project pivot (Nov 17): from keyframe inbetweening to image-to-video, because the corpus is standalone drawings.
-%  - Contributions list (bullets): pipeline on ASU Sol; low-noise-only style LoRA for Wan 2.2; motion-retention and
-%    style-drift evaluation; finished animated pieces.
+I draw figures in black ink: hunched old men, beggars, faces, bodies under heavy cloth. The marks are scratchy and
+dense, and a single dark passage often does several jobs at once. It can be a shadow, a fold, the underside of a
+form, a contour and an expressive accent. This project asks whether such drawings can be animated without losing
+what makes them mine. The goal is to draw a single pose, write a sentence describing the motion, and get a short
+clip that looks as if I had drawn every frame.
 
-\todo{Draft from the design doc overview.}
+Recent image-to-video (I2V) diffusion models make this plausible. Given a still image and a text prompt, they produce
+a few seconds of coherent motion. Used as they are, though, they are not made for this kind of drawing, and three
+things go wrong:
+\begin{itemize}
+  \item \textbf{Style drift.} As a clip goes on, the model tends to redraw the figure in a generic line-art idiom:
+  line weight, hatching and faces drift away from the original.
+  \item \textbf{Motion turned into camera moves.} On sparse ink drawings, motion prompts can turn into camera
+  moves instead of figure motion. A walk becomes a slow pan (\cref{sec:exp-wan21}).
+  \item \textbf{Printed-on marks.} When the figure does move, dark marks often travel with the surface like a print
+  on fabric, instead of being redrawn to describe the new form.
+\end{itemize}
+
+\paragraph{Approach.}
+I adapt an open-weight I2V model, \wantwo{} I2V-A14B~\cite{wan2025}, to my drawings with low-rank adapters
+(LoRA)~\cite{hu2022lora}.
+\wantwo{} splits denoising between two experts: a high-noise expert that lays out composition and motion, and a
+low-noise expert that renders detail. I train adapters only on the low-noise expert, so they change how the image is
+drawn without retraining the part of the model that decides what moves. Two adapters are combined:
+\begin{itemize}
+  \item a \emph{style adapter} (S), trained on short synthetic motion clips made from 55 of my drawings;
+  \item a \emph{structural adapter} (L), trained on procedurally rendered ink animations of a clothed 3D figure, in
+  which shadows, folds and hatching are recomputed from the geometry in every frame.
+\end{itemize}
+
+\paragraph{The project's history, briefly.}
+The project began as keyframe inbetweening. It became image-to-video on Nov~17, 2026, because the corpus consists of
+standalone drawings, not sequences. It moved from \wanone{} to \wantwo{} on Nov~28, after \wanone{} turned motion
+prompts into camera drift and a \wanone{} LoRA cut figure motion to about a quarter. The structural adapter L was
+added in December to address the printed-on marks. The final pieces are rendered with a distilled 4-step sampler
+(``explore mode''): it gave clearly better motion than the standard 20-step setting on these drawings
+(\cref{sec:exp-modes}).
 
 \paragraph{Contributions.}
 \begin{itemize}
-  \item \todo{An end-to-end pipeline on ASU Sol: scanned drawing + prompt $\rightarrow$ finished clip.}
-  \item \todo{A style LoRA on \wantwo{}'s low-noise expert only, trained on synthetic motion clips of my drawings.}
-  \item \todo{Evidence that this placement keeps motion (vs.\ a full-range \wanone{} LoRA) and reduces style drift.}
-  \item \todo{A set of finished animated pieces from new drawings.}
+  \item An end-to-end pipeline on ASU's Sol supercomputer: a photographed drawing and a prompt become a finished clip.
+  It includes data preparation, LoRA training, scripted ComfyUI inference and tools for controlled comparisons.
+  \item Low-noise-only adapters for \wantwo{}. Evidence that this placement keeps 86--103\% of the base model's figure
+  motion across adapter strengths 0.1--1.5 and training lengths of 100--3000 steps (one drawing, two seeds), where a
+  full-range \wanone{} LoRA kept about 28\%.
+  \item A procedurally rendered ink-animation dataset (132 clips, Blender) and a structural adapter trained on it.
+  Stacked with the style adapter, it gave cloth motion and redrawn hatching in the artist's assessment
+  (\cref{sec:exp-l}).
+  \item A set of controlled diagnoses that shaped the final pipeline: render mode, negative prompt, adapter
+  strength, input preparation, and the failure of first-last-frame bridges for joining clips.
+  \item Finished animated pieces, including a continuous long take of a walking figure (\cref{sec:showcase}).
 \end{itemize}
+
+\todo{One sentence on the headline result once the S/L comparison and the long take are in.}

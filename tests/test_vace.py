@@ -104,7 +104,7 @@ def test_vace_join_through_mock(root, tmp_path):
     spec = {"name": "t_vace", "plan": str(tmp_path / "plan.yaml"), "joins": "all",
             "windows": [{"context": 4, "replace": 2, "new": 1}],
             "experiments": [{"id": "E0"}, {"id": "E3", "S": 0.25, "L": 0.5}], "seeds": [1, 2],
-            "assemble": {"window": 0, "experiment": "E3"}}
+            "assemble": {"window": 0, "experiment": "E3"}, "normalize": True}
     (tmp_path / "spec.yaml").write_text(yaml.safe_dump(spec))
     ns = vace_join.argparse.Namespace(spec=str(tmp_path / "spec.yaml"), config="configs/infer_wan22.yaml",
                                       dry_run=False, assemble_only=False)
@@ -121,6 +121,7 @@ def test_vace_join_through_mock(root, tmp_path):
     # take: c0[1..28] + 5 + c1[12..28] + 5 + c2[12..40]
     assert probe(o / "take.mp4")["frames"] == 28 + 5 + 17 + 5 + 29
     assert (o / "compare_join02.mp4").exists() and (o / "metrics.json").exists()
+    assert probe(o / "take_norm.mp4")["frames"] == probe(o / "take.mp4")["frames"] and (o / "joins_raw_vs_norm.mp4").exists()
     with MockComfy() as mc2:                                         # resumable
         vace_join.run(vace_join.argparse.Namespace(**{**vars(ns), "server": mc2.url}))
         assert len(mc2.prompts) == 0
@@ -185,3 +186,47 @@ def test_vace_window_must_fit_between_joins(tmp_path):
     with pytest.raises(ValueError, match="clip c1"):
         vace_join.run(vace_join.argparse.Namespace(spec=str(tmp_path / "s.yaml"), config="configs/infer_wan22.yaml",
                                                    dry_run=True, assemble_only=False, server=None))
+
+
+def test_normalize_gap_matches_paper_and_ink(tmp_path):
+    import cv2
+    import numpy as np
+
+    from animate.infer.vace_join import ink_alpha, ink_darkness, normalize_gap, paper_map
+
+    def frame(path, paper, ink):
+        img = np.full((832, 480, 3), paper, np.uint8)
+        for x in range(100, 300, 9):
+            img[300:600, x:x + 3] = ink
+        cv2.imwrite(str(path), cv2.cvtColor(img, cv2.COLOR_RGB2BGR))
+        return path
+    refs = [frame(tmp_path / f"r{i}.png", (200, 195, 185), (30, 30, 30)) for i in range(3)]
+    gen = [frame(tmp_path / f"g{i}.png", (225, 220, 200), (90, 90, 90)) for i in range(5)]   # brighter, warmer, lighter ink
+    out, rec = normalize_gap(gen, refs, refs, tmp_path / "norm")
+    assert len(out) == 5
+    from animate.common.images import read_rgb
+    ref_img, new = read_rgb(refs[0]).astype(np.float32), read_rgb(out[2]).astype(np.float32)
+    pr, pn = paper_map(ref_img), paper_map(new)
+    assert abs(pn.mean() - pr.mean()) < 2.0                                     # paper matched
+    dr, dn, dg = (ink_darkness(ink_alpha(x, paper_map(x))) for x in (ref_img, new, read_rgb(gen[2]).astype(np.float32)))
+    assert abs(dn - dr) < abs(dg - dr) and rec["gain"][2] > 1.0                 # ink darker, toward the reference
+
+
+def test_steady_offsets_spread_a_jump():
+    import numpy as np
+
+    from animate.infer import vace_join
+    # 40 frames figure at x=200, a 5-frame join, then the figure at x=224 (a 24 px jump in the clips)
+    xs = [200.0] * 40 + list(np.linspace(200, 224, 5)) + [224.0] * 80
+    seq = [("f", i) for i in range(len(xs))]
+    orig_x, orig_seq = vace_join.figure_x, vace_join._Seq
+    vace_join.figure_x = lambda img: img
+    vace_join._Seq = type("S", (), {"__init__": lambda self, e, lab=None: setattr(self, "e", e),
+                                    "__getitem__": lambda self, i: xs[self.e[i][1]], "__len__": lambda self: len(self.e)})
+    try:
+        off = vace_join.steady_offsets(seq, [40], 5, glide=48)
+    finally:
+        vace_join.figure_x, vace_join._Seq = orig_x, orig_seq
+    shown = np.array(xs) + off
+    assert abs(off[:40]).max() == 0 and abs(off[-20:]).max() < 1e-6          # untouched before, back to zero after
+    assert np.abs(np.diff(shown)).max() < 1.5                               # the 24 px jump spread out (was 6 px/frame)

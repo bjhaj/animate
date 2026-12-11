@@ -1,19 +1,102 @@
 \section{Data}
 \label{sec:data}
 
-% Sources: docs/design-doc.md (Data), configs/prep.yaml, src/animate/data_prep/.
-
 \subsection{Corpus}
-% 73 standalone ink drawings, photographed with a phone (EXIF rotation handled). Subjects, media (pen, wash).
-% Figure: a grid of 8-12 drawings.
-\todo{Describe the corpus; add figure \texttt{corpus\_grid.pdf}.}
+The corpus is 73 standalone black-ink drawings, photographed with a phone (EXIF orientation applied). Most are
+figures and faces: old men, beggars, hooded and cloaked figures, busts. Most are portrait-format, and many have dense
+cross-hatching and heavy black masses. No drawing is part of a sequence: there is no hand-drawn animation to learn
+from, which is the central constraint of the project.
+
+\todo{Figure \texttt{corpus\_grid.pdf}: 8--12 drawings from the train split.}
 
 \subsection{Preparation}
-% clean.py: crop to content, deskew, flatten paper to white, level ink to near-black; grayscale + binarized variants.
-% normalize.py: pad (no distortion) to 832x480 landscape / 480x832 portrait (auto orientation).
-% Figure: before/after for 2-3 drawings (raw photo -> cleaned).
-\todo{Describe the steps; add figure \texttt{prep\_before\_after.pdf}.}
+Each photo is cleaned automatically (\texttt{data\_prep/clean.py}, \texttt{configs/prep.yaml}):
+\begin{enumerate}
+  \item The paper is flattened. A paper estimate is divided out to remove uneven lighting. It is made with a
+  max-filter 4\% of the image size, which erases the ink, followed by a blur.
+  \item Tones are levelled. The 90th percentile is mapped to white paper and the 0.5th percentile to black ink, with
+  paper grain clipped.
+  \item Specks are removed.
+  \item The drawing is cropped to its content with a 6\% margin, and deskewed when paper lies on a darker surface.
+\end{enumerate}
+Two variants are kept: grayscale, which preserves ink wash and pen pressure, and binarized. Training uses
+grayscale. Drawings are then padded, never distorted, to $832\times480$ (landscape) or $480\times832$ (portrait),
+choosing the orientation per drawing so that tall figures are not shrunk onto a 16:9 canvas.
+
+\todo{Figure \texttt{prep\_before\_after.pdf}: raw photo $\rightarrow$ cleaned, for 2--3 drawings.}
+
+\paragraph{Inference uses the photo, not the cleaned drawing.} A finding from Dec~6 changed what is fed to the model at
+inference (\cref{sec:exp-input}). The pipeline now hands ComfyUI the original photo, which ComfyUI centre-crops and
+resizes itself. The cleaned versions are used only for training.
 
 \subsection{Split}
-% By drawing, seeded and stable: train \tbd{} / val \tbd{} / test \tbd{}. Test drawings are never seen in training.
-\todo{Fill in the split counts from the manifest.}
+The drawings are split once, by drawing, with a fixed seed: 55 train, 7 validation and 11 test. Every training
+clip made from a drawing stays in that drawing's split, so test drawings are never seen in training. In practice,
+the artist chose to do all inference experiments on a single expressive drawing (a hunched beggar with a cane and a
+bowl, \texttt{IMG\_3429}), plus the drawings selected for the final pieces. The validation and test splits served as a
+guarantee that those drawings were unseen, not as a large evaluation set (\cref{sec:limitations}).
+
+\subsection{Procedural ink renders (for the structural adapter)}
+\label{sec:data-blender}
+The style adapter learns from moving copies of still drawings, so it never sees a mark being \emph{redrawn} as a form
+changes. To provide that signal without hand-drawing sequences, I built a Blender~\cite{blender} renderer
+(\texttt{blender/ink\_render.py}) that draws a moving 3D figure as ink.
+
+\paragraph{Figure.} The figure is a Mixamo~\cite{mixamo} character (a bald old man with a modelled face), animated with
+Mixamo motion capture. It wears a cloth-simulated cloak with a front opening and a hood.
+
+\paragraph{Per-frame rendering.} In every frame:
+\begin{itemize}
+  \item a toon shader thresholds the lighting into solid black masses;
+  \item hatching fills a band of mid-tones, its direction partly following the surface;
+  \item Freestyle~\cite{grabli2010freestyle} draws silhouette and crease lines;
+  \item edge noise roughens the result.
+\end{itemize}
+Because everything is recomputed from the geometry and light in each frame, shadows, folds and contours change when
+the body bends or turns. That is exactly the behaviour the drawings cannot show.
+
+\paragraph{Look.} The artist chose the look in review:
+\begin{itemize}
+  \item line width 2, hatch scale $0.5\times$;
+  \item a clean render, with no added roughness or boil;
+  \item no attempt to imitate the artist's hand. Style is the job of the style adapter.
+\end{itemize}
+
+\paragraph{Motions.} The motions were chosen for what they do to the shading, not for variety of action. Counts are
+planned clips:
+\begin{itemize}
+  \item arm and elbow movements: 30;
+  \item bending and lifting: 24;
+  \item turning: 19;
+  \item kneeling, sitting and standing: 18;
+  \item walking: 22, including a walk with a staff;
+  \item weight shifts: 11.
+\end{itemize}
+Where Mixamo lacked a motion, simple joint motions (elbow flex and extend, arm raise, bend, head and body turn, weight
+shift) were scripted on an idle pose.
+
+\paragraph{Randomized per clip:} camera azimuth and elevation, light direction, shading threshold, hatch spacing and
+direction, line width, cloak length and opening, framing (full figure, waist-up, head and shoulders) and head
+(bare or hooded).
+
+\paragraph{Clips and captions.} Clips are 33 frames at 16\,fps, $480\times832$. Short one-shot motions are slowed down
+rather than padded with still frames. Captions describe the figure and action (``black ink drawing, a hooded old man
+kneels down, full figure, \ldots''). They never contain the trigger token, so the renders are not confused with my
+drawings.
+
+\paragraph{The final set (\texttt{ink\_v2}).} It has 132 clips, rendered as a CPU job array on Sol:
+\begin{itemize}
+  \item 124 training clips;
+  \item 8 clips of two held-out motions, split by motion, never by clip.
+\end{itemize}
+
+\paragraph{Known flaws, kept deliberately.}
+\begin{itemize}
+  \item The cloak simulation collapsed or slipped off in about 30 long one-shot clips. The artist chose to keep them,
+  and captions were rewritten to avoid mentioning the cloak.
+  \item Hatching is laid in screen space, so hatched regions re-form every frame instead of sliding with the cloth.
+  This turned out to matter (\cref{sec:exp-l}).
+\end{itemize}
+
+\todo{Figure \texttt{blender\_frames.pdf}: 3 clips $\times$ 4 frames (arm raise, bend, walk with staff), showing masses
+and folds changing.}

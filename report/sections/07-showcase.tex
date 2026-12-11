@@ -1,7 +1,77 @@
 \section{Showcase}
 \label{sec:showcase}
 
-% 4 pieces (+1 stretch): figure action, subtle life, environment, camera move, (long shot).
-% Each: drawing + 4 frames (figure), prompt in caption, link to the video. State clearly that these are
-% curated (seed sweeps, best take picked) and separate from the controlled evaluation in Section 6.
-\todo{Thu--Fri Dec 3--4. One figure per piece; video links (hosting TBD).}
+The pieces in this section are \emph{curated}: seeds were swept and the best takes picked by the artist. They show
+what the pipeline can produce. They are not statistical evidence, which is the job of \cref{sec:experiments}.
+
+\subsection{The endless beggar: a continuous long take}
+\label{sec:longtake}
+
+\paragraph{Artistic goal.} The beggar from drawing \texttt{IMG\_3429} walks forward with his cane and bowl and never
+arrives: \emph{endless motion without resolution}. The motion is labored and continuous, with occasional glances back.
+He stays at roughly the same place on the page, like a figure on a treadmill, which suits the theme. The camera is
+locked off. Above all, the piece must still look like the drawing, with bold marks and redrawn shading, and it must
+have no visible seams.
+
+A single generation lasts about 5\,s, so the piece has to be assembled from many generations. The assembly method
+went through three designs.
+
+\paragraph{Design 1: bridges back to the drawing (rejected).} Walking clips were joined with first-last-frame (FLF)
+generations that end on the original drawing. Each clip then began from the drawing's standing pose. He walked,
+stopped, settled into the pose and set off again: a visible reset at every join, which reads as a resolution, the
+opposite of the theme.
+
+\paragraph{Design 2: mid-stride joins (rejected).} Eight walking clips were joined mid-stride. The tool:
+\begin{itemize}
+  \item scored every possible join by comparing 3 frames of pose and direction of motion, in the spirit of video
+  textures~\cite{schodl2000videotextures};
+  \item searched all clip orders for the cycle whose worst join was cheapest;
+  \item bridged with an FLF generation between two mid-stride frames when no direct cut was close enough.
+\end{itemize}
+No pair of clips matched closely enough to cut: the worst join was about 3$\times$ a normal frame-to-frame step. So
+every join needed a bridge.
+
+The bridges lost the style. They used the same adapters and settings as the walking clips, yet the artist saw ``very
+fine line'' that no longer looked like the drawing. The ink measurements agree:
+\begin{itemize}
+  \item \textbf{Walking clips build up their look as they play:} ink cover rises from about 6\% to 8.5--9\%, and
+  darkness from about 81 to 89.
+  \item \textbf{Bridges start from a rich late frame and settle back:} about 7.5\% cover, darkness about 82.
+\end{itemize}
+My reading is that a generation pinned at both ends fills the middle cautiously, with fewer and lighter marks, and that
+short bridges (17 frames) make this worse.
+
+\paragraph{Design 3: a long take (current).} A seamless loop was dropped as a requirement. The piece became one
+continuous take, in which every segment continues the previous one with plain image-to-video conditioning. Three
+continuation methods were implemented in one tool (\texttt{infer/longtake.py}) and run side by side with the locked
+configuration:
+\begin{itemize}
+  \item \textbf{(A) SVI 2.0 Pro}~\cite{svi2025}: published adapters for both experts are stacked after Lightx2v. A
+  dedicated conditioning node combines a fixed appearance anchor (the drawing's latent) with the last latent of the
+  previous segment. By reading its source, I found that only the anchor is marked as a given frame. The first frame of
+  each new segment therefore shows the anchor, and the next four repeat the end of the previous segment. Those five
+  frames are dropped, and the tool checks this on every segment.
+  \item \textbf{(B) Multi-frame continuation:} \wantwo{}'s ordinary I2V conditioning is given the previous segment's
+  last 5 or 9 frames instead of one. These counts fill whole VAE latents (1 + 4$k$ frames). No new adapters are needed,
+  but there is no persistent appearance anchor.
+  \item \textbf{(C) Single-frame continuation:} the existing chaining. The handoff frame is chosen mid-stride, as the
+  frame with the most motion among the previous segment's last 12.
+\end{itemize}
+
+\paragraph{Selecting takes.} For every segment, two seeds are rendered and scored against the approved hand-made clip:
+\begin{itemize}
+  \item ink cover and darkness;
+  \item position on the page;
+  \item amount of motion;
+  \item the size and speed of the step across the join.
+\end{itemize}
+The best is kept, and the artist can override any choice. Everything is saved: frames, latents, seeds, settings and
+scores. A changed choice re-renders only the segments that depend on it.
+
+\todo{Results of the 3-segment comparison of A / B (5 and 9 frames) / C: artist's assessment against the acceptance
+criteria (walk continues at joins, cane plants and lifts, bowl and hands intact, face and proportions stable, L's
+folds and shading retained, bold marks, position held), join measurements, SVI overlap check. Choice and final
+length. Figure: frames either side of each join.}
+
+\subsection{Other pieces}
+\todo{2--3 further drawings with their prompts: drawing + 4 frames each, prompt in the caption, link to the video.}
