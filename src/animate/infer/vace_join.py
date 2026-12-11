@@ -104,7 +104,9 @@ def evaluate(gen: list[Path], ctx: list[Path], a_last: np.ndarray, b_first: np.n
          "ink_ratio": round(st_g["ink"] / max(st_c["ink"], 1e-6), 3), "dark_ratio": round(st_g["dark"] / max(st_c["dark"], 1e-6), 3),
          "edge_ratio": round(float(dg[:, 0].mean() / max(dc[:, 0].mean(), 1e-6)), 3),
          "face_detail_ratio": round(float(dg[:, 1].mean() / max(dc[:, 1].mean(), 1e-6)), 3)}
-    cont = sum(max(0.0, x - 1.0) for x in rel)
+    # The eye sees the LARGEST jump: weight it most. (Summing the excess alone favoured gaps that crawl and then jump
+    # at the exit: the Dec 10 full take kept such seeds at 5 of 8 joins.)
+    cont = 4.0 * max(0.0, max(rel) - 1.0) + 0.25 * sum(max(0.0, x - 1.0) for x in rel)
     style = abs(m["ink_ratio"] - 1) + abs(m["dark_ratio"] - 1) + 0.5 * abs(m["edge_ratio"] - 1) + \
         0.5 * max(0.0, 1 - m["face_detail_ratio"])
     m["score"] = round(cont + style + (5.0 if stall else 0.0), 3)
