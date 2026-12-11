@@ -1,31 +1,60 @@
-\section{The finished piece}
+\section{The long-form result}
 \label{sec:piece}
 
-The piece is the beggar walking through the 9 pool clips, joined with 25 regenerated frames per join and the paper and
-ink matched: a 29.6\,s walk, and a loop of 26.8\,s per cycle that can play indefinitely (\cref{fig:piece}).
-\vid{the piece}
+The deliverable is the beggar walking through the 9 pool clips, joined with 25 generated frames per join and the
+paper and ink matched: a 29.6\,s take with 8 joins, and a seamless loop of 26.8\,s per cycle with 9 joins, the last
+back into the first, which can play indefinitely (\cref{fig:piece}). \vid{take; loop}
 
-\paragraph{Curation.} Two choices were made by eye. At join 8 I preferred the second-ranked seed to the score's pick.
-At join 4, where the beggar turns his head, I slowed one second of the walk (frames 199--215) to 0.65$\times$. How the
-extra frames are made decides how it reads. Optical-flow in-betweens at every phase looked smooth and computer-generated;
-holding the real frames for two frames each (animating ``on twos'') looked too choppy; showing each real frame once or
-twice felt right but still stepped. The version I kept alternates real frames with a single flow in-between halfway
-between two of them, so half the frames are drawings and the rest sit exactly between drawings. Short random stutters
-elsewhere in the walk were tried and dropped. Steadying was left off.
+\paragraph{The specification card.} Each video opens on the exact settings that produced it, as a configuration
+(\cref{lst:spec}), and then cuts to the drawing, which holds for a second before it walks. The videos are silent. The
+card is there because the result is a method, not an illustration: anyone with the repository can regenerate the same
+walk from it. Every value matches the configurations that were run (\texttt{configs/shots/clip24style\_*.yaml},
+\texttt{configs/takes/beggar\_pool.yaml}, \texttt{configs/vace/beggar\_pool\_long.yaml}); ``$\sim$3\,s per clip'' is
+the average (1.7--4.4\,s).
 
-\paragraph{Presentation.} The piece opens on Khalil Gibran's lines from \emph{Sand and Foam}, ``I am forever walking
-upon these shores, / Betwixt the sand and the foam\ldots'', which fade in steps into the first frame of the walk; a
-second version opens with the title \emph{The Beggar}. Sound was generated from the video with Mirelo AI in two layers,
-the sea and wind, and footsteps with the cane, and mixed so that the sea plays alone under the title and the footsteps
-enter with the walk; the loop repeats the footstep layer exactly with the picture. For full-screen display, the paper is
-extended sideways to 16:9: its tone and lighting are matched to each frame at the edge and continued outwards with
-matching grain, while the drawing's own pixels are left untouched.
+\begin{figure}[t]
+\footnotesize
+\begin{verbatim}
+endless_walk.yaml
+
+generate:
+  model:   Wan 2.2 I2V-A14B
+  sampler: lightx2v, 4 steps (2+2), cfg 1, shift 5
+  frames:  81 @ 16 fps
+  lora:    # low-noise expert only
+    S: style, step 1000      x 0.25
+    L: structural, step 750  x 1.0
+pool:
+  clips:   [clip24, s11, s14, s13, s22,
+            s23, s24, s12, s21]
+  cut:     ~3 s per clip, matched pose
+join:
+  model:   Wan 2.2 Fun VACE A14B
+  sampler: 20 steps, cfg 3.5, shift 5
+  window:  8 kept | 25 generated | 8 kept
+  seeds:   best of 2  (join 8: by hand)
+  finish:  paper + ink match
+  retime:  join 4 x 0.65, half-steps
+loop:      9 joins -> 26.8 s, seamless
+\end{verbatim}
+\vspace{-1em}
+\caption{The specification card that opens the loop (the take's ends with \texttt{take: 8 joins -> 29.6 s}).}
+\label{lst:spec}
+\end{figure}
+
+\paragraph{The artist's controls.} Two choices were made by eye, and they show what customization means in practice.
+At join 8 I preferred the second-ranked seed to the score's pick. At join 4, where the beggar turns his head, I slowed
+one second of the walk (frames 199--215) to 0.65$\times$. How the extra frames are made decides how it reads:
+optical-flow in-betweens at every phase looked smooth and computer-generated; holding the real frames for two frames
+each (animating ``on twos'') looked too choppy; showing each real frame once or twice still stepped. The version I kept
+alternates real frames with a single flow in-between halfway between two of them, so half the frames are drawings and
+the rest sit exactly between drawings. These are an animator's decisions (which drawing to keep, where to linger, how
+to time it), and the pipeline exposes them instead of hiding them behind a single generation. Steadying was left off.
 
 \begin{figure*}[t]
   \centering
-  \includegraphics[width=\textwidth]{piece.jpg}
-  \caption{The finished piece: the title card, the walk at three moments (at 13\,s the beggar turns his head in the
-  slowed stretch of join 4), and a frame of the full-screen version with the paper extended to 16:9. \vid{the piece;
-  loop}}
+  \includegraphics[width=0.82\textwidth]{piece.jpg}
+  \caption{The long-form result: the specification card, a hard cut to the drawing, and the walk at three moments (at
+  13\,s the beggar turns his head in the slowed stretch of join 4). \vid{take; loop}}
   \label{fig:piece}
 \end{figure*}

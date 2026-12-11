@@ -27,9 +27,7 @@ SRC = {
     "A": AP / "longtake/beggar_take_A_svi/long_take.mp4",
     "A9": AP / "longtake/beggar_take_A9_clip24_open/long_take.mp4",
     "vace": AP / "sol_mirror/outputs/vace/vace_pool_take",
-    "piece_title": AP / "final results/beggar_walk_poem.mp4",
-    "piece_walk": AP / "final results/beggar_walk_25frame_B7_TITLED.mp4",   # 3 s title card, then the walk
-    "piece_wide": AP / "final results/fullscreen_16x9/beggar_walk_the_beggar_16x9.mp4",
+    "piece": AP / "final results/method_spec/beggar_walk_method_spec.mp4",   # 12 s card, 1 s still, then the walk
 }
 FONT = cv2.FONT_HERSHEY_SIMPLEX
 
@@ -168,12 +166,11 @@ if (v / jid / "frames").exists() and (v / "normalized" / jid).exists():
     save("vace_join.jpg", pad(np.vstack([row_label(strip(gen), "VACE, raw", 120),
                                          row_label(strip(norm), "normalized", 120)])))
 
-# 7. the finished piece: title card, three moments of the walk, the 16:9 version
-if all(SRC[k].exists() for k in ("piece_title", "piece_walk", "piece_wide")):
+# 7. the long-form result: the spec card, the cut to the drawing, three moments of the walk
+if SRC["piece"].exists():
     H = 300
-    tiles = [label(fit(frames(SRC["piece_title"], [32])[0], 173, H), "title")]
-    for t in (4, 13, 24):                                   # seconds into the walk (after the 3 s card)
-        tiles.append(label(fit(frames(SRC["piece_walk"], [int((t + 3) * 16)])[0], 173, H), f"{t} s"))
-    wide = frames(SRC["piece_wide"], [int(20 * 16)])[0]
-    tiles.append(label(fit(wide, 533, H), "16:9 version"))
+    tiles = [label(fit(frames(SRC["piece"], [32])[0], 173, H), "specification card"),
+             label(fit(frames(SRC["piece"], [12 * 16 + 4])[0], 173, H), "cut: the drawing")]
+    for t in (4, 13, 24):                                   # seconds into the walk (it starts at 13 s)
+        tiles.append(label(fit(frames(SRC["piece"], [int((t + 13) * 16)])[0], 173, H), f"walk, {t} s"))
     save("piece.jpg", pad(np.hstack([pad(x, 3) for x in tiles])))

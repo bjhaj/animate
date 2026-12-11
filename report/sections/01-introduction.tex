@@ -1,48 +1,49 @@
 \section{Introduction}
 \label{sec:intro}
 
-I draw figures in black ink: hunched old men, beggars, bodies under heavy cloth. The marks are scratchy and dense, and a
-single dark passage often does several jobs at once: shadow, fold, contour and accent. One drawing, of a beggar with
-a cane and a bowl, suggested a piece: the beggar walking forward and never arriving, with labored, continuous motion,
-no destination and no cut. I call it \emph{endless motion without resolution}. The question of this project is
-whether a video model can produce that piece from the drawing alone, so that every frame still looks drawn by me.
+Image-to-video (I2V) models animate a still image from a sentence of text. For artists this is an obvious opportunity:
+an illustrator, a comics artist or an independent animator could make their existing work move without drawing every
+frame. In practice the models animate an image in their own idiom. Lines are redrawn in a generic line-art style as a
+clip goes on, dark marks slide over the surface like stains on fabric instead of being redrawn as the form turns, and
+motion is whatever the model learned from its training video. Hosted commercial systems show the same behaviour and
+cannot be changed (\cref{sec:compare}). For an artist whose hand is the point of the work, the result looks generated,
+not drawn.
 
-\paragraph{Why it is hard.} Two things stand in the way.
-\begin{itemize}
-  \item \textbf{The line.} Image-to-video (I2V) models animate a still image from a text prompt, but used as they
-  are, they redraw a figure in a generic line-art idiom as a clip goes on, or move dark marks with the surface like
-  stains on fabric instead of redrawing them as contour and form. A commercial system shows the second failure
-  clearly (\cref{sec:compare}).
-  \item \textbf{Time.} One generation lasts about 5\,s. Continuing a clip segment by segment accumulates errors
-  until the drawing drifts. Joining separately generated clips exposes a jump at every join, because no two
-  generations are close enough to cut between (\cref{sec:floor}).
-\end{itemize}
-
-\paragraph{The pipeline.} \Cref{fig:overview} shows the answer this report develops. It treats the problem as
-three stages:
+\paragraph{The questions.} This project asks two things:
 \begin{enumerate}
-  \item \textbf{Generate} 5\,s clips that keep my line, with \wantwo{} I2V-A14B~\cite{wan2025} and two
-  adapters~\cite{hu2022lora} trained only for its low-noise (detail) expert (\cref{sec:stage-generate});
-  \item \textbf{Pool} many such clips of the same drawing, with different seeds, and choose where to cut each and
-  in what order to play them (\cref{sec:stage-pool});
-  \item \textbf{Join} them with a model trained for masked video in-filling (VACE~\cite{jiang2025vace}), which
-  redraws the frames around each join, then match the paper and ink to the real frames and adjust the timing
-  (\cref{sec:stage-join}).
+  \item \textbf{How far can an open I2V model be pulled from its baseline distribution} towards one artist's hand:
+  in a single clip, and across a take longer than the model can generate at once?
+  \item \textbf{How customizable is it for an artist}, with what an individual actually has: a few dozen finished
+  drawings, no animation of them, a university GPU cluster, and their own eye as the judge?
 \end{enumerate}
-Because every new clip can be joined to the previous one, and the last back to the first, the walk can be made as long
-as desired, or closed into a seamless loop.
 
-\paragraph{Contributions.}
+\paragraph{The testing ground.} I use my own ink drawings: hunched old men, beggars, bodies under heavy cloth, in
+scratchy, dense marks where one dark passage can be a shadow, a fold and a contour at once. They are a hard test
+on purpose. The marks are far from the photographic and clean-cartoon video the models are trained on, their ambiguity
+is easy to destroy, and no drawn sequences exist, so the model can never be shown how I would animate them. As a
+long-form target I chose one drawing, a beggar with a cane and a bowl, walking forward and never arriving: \emph{endless
+motion without resolution}. It asks the model to hold my hand not for 5\,s but indefinitely.
+
+\paragraph{Approach.} I adapt \wantwo{} I2V-A14B~\cite{wan2025}, which splits generation between a high-noise expert
+(layout and motion) and a low-noise expert (detail). Two adapters~\cite{hu2022lora} go on the low-noise expert only:
+one learned from 55 of my drawings, one from procedurally rendered ink animation whose marks re-form with the body. To
+go beyond one generation, a three-stage pipeline (\cref{fig:overview}) generates a pool of clips, joins them with a
+masked video in-filling model (VACE~\cite{jiang2025vace}) that redraws the frames around each join, and matches the
+paper and ink to the real frames, with the timing adjustable by hand.
+
+\paragraph{Findings and contributions.}
 \begin{itemize}
-  \item \textbf{A pipeline for endless motion from one drawing}: generation, joining and finishing, scripted end to
-  end on ASU's Sol supercomputer.
-  \item \textbf{A clip generator that keeps the artist's line}: adapters on the low-noise expert only, one learned
-  from my drawings and one from procedural ink animation. They keep 86--103\% of the base model's motion, and the
-  style holds across seeds.
-  \item \textbf{A study of long takes}: continuation (single-frame, multi-frame, Stable Video
-  Infinity~\cite{svi2025}) against joining (cuts, morphs, first-last-frame bridges, VACE), with a measured floor that
-  explains why joins between independent clips must morph.
-  \item \textbf{The finished piece}: a 30\,s walk and a seamless loop of the beggar (\cref{sec:piece}).
+  \item \textbf{How far, in a single clip:} far enough. Clips keep my line from seed to seed, while the adapters keep
+  86--103\% of the base model's motion. Placing them on the detail expert pulls how frames are drawn, not what moves
+  (\cref{sec:singleclips}).
+  \item \textbf{How far, over time:} not on its own. Continuing a clip drifts back towards generic line art or, with
+  Stable Video Infinity~\cite{svi2025}, softens the face; and independent generations are never closer than about 2.4
+  normal frame steps, a floor that forces every join to morph (\cref{sec:longtakes}).
+  \item \textbf{A pipeline that gets past the floor}: generate, pool and join, giving takes of any length or a seamless
+  loop, scripted end to end on ASU's Sol supercomputer (\cref{sec:pipeline}).
+  \item \textbf{What customization costs and offers an artist}: about 10\,h of training on one GPU from their own
+  drawings, about a minute per clip, and controls an artist recognises: strength, seed selection, which join to keep,
+  and where to slow the timing (\cref{sec:piece}).
 \end{itemize}
 
 \begin{figure*}[t]
