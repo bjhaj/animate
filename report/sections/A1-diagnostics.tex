@@ -2,219 +2,89 @@
 \label{app:diagnostics}
 \label{sec:experiments}
 
-These are the experiments behind \cref{sec:recipe}. Each one answered a question that changed the pipeline. They are deliberately
-small: one drawing, one or two seeds, a handful of variants. For each I report the setup, the measurements, the
-artist's assessment of the videos, and the decision taken. The full log, with job IDs and file paths, is in
-\texttt{docs/experiments.md}.
+These small experiments (one drawing, one or two seeds) each answered a question that changed the pipeline. The full
+log, with job IDs and file paths, is in \texttt{docs/experiments.md}.
 
 \subsection{Protocol and measurements}
 \label{sec:metrics}
-In a comparison, everything except the variable under test is fixed: drawing, prompt, negative prompt, seed,
-resolution, length and render mode. Unless noted, clips are 81 frames at 16\,fps.
-
-\paragraph{Motion.} Both measures are computed on grayscale frames $I_t\in[0,1]$:
+In a comparison everything except the variable under test is fixed: drawing, prompt, negative prompt, seed,
+resolution, length and render mode. Clips are 81 frames at 16\,fps unless noted.
 \begin{itemize}
-  \item \textbf{Camera drift} $d_t$ is the global shift of frame $t$ against frame 0, by phase correlation. A uniform
-  slide of the whole picture (a camera move) shows up here.
-  \item \textbf{Figure motion} is what changes after that shift is undone, averaged over the clip:
-  \begin{equation}
-    m = \frac{1}{T}\sum_{t=1}^{T} \operatorname{mean}_{\Omega}\left|\, I_t(\mathbf{x}+d_t) - I_0(\mathbf{x}) \right|,
-  \end{equation}
-  where $\Omega$ excludes a border exposed by the shift.
-  \item \textbf{Motion ratio} $m_\text{adapter}/m_\text{base}$, with the same seed. A ratio near 1 means the adapter
-  leaves the amount of movement intact. 0.8 was set in advance as the acceptance threshold.
+  \item \textbf{Camera drift} $d_t$: the global shift of frame $t$ against frame 0, by phase correlation.
+  \item \textbf{Figure motion} $m = \frac{1}{T}\sum_{t} \operatorname{mean}_{\Omega} | I_t(\mathbf{x}+d_t) - I_0(\mathbf{x}) |$
+  on grayscale frames, after undoing the drift ($\Omega$ excludes the exposed border). The \textbf{motion ratio}
+  $m_\text{adapter}/m_\text{base}$ at the same seed was to be at least 0.8. Line boil also counts.
+  \item \textbf{Ink cover}: the share of pixels at least 40 grey levels darker than the local paper (a 31\,px median);
+  \textbf{darkness}: the mean depth of those marks. Solid areas wider than the window count as paper.
+  \item \textbf{Normal frame step}: the image change between two frames over the median frame-to-frame change inside
+  a clip. \textbf{Face detail}: the Laplacian variance of a fixed face crop, relative to the real frames.
+  \item \textbf{Sharpness of an input image}: the variance of its Laplacian.
 \end{itemize}
-Line boil also contributes a little to $m$. It is a proxy for figure motion, not a measure of articulation.
-
-\paragraph{Ink.} Two measures, used for comparing clips or segments:
-\begin{itemize}
-  \item \textbf{Ink cover:} the share of pixels at least 40 grey levels darker than the local paper. The local paper
-  is a 31\,px median of the frame.
-  \item \textbf{Darkness:} the mean depth of those marks.
-\end{itemize}
-These describe line marks. Solid black areas wider than the window count as paper.
-
-\paragraph{Sharpness of an input image.} The variance of its Laplacian.
-
-\paragraph{Artist assessment.} The artist watched labelled side-by-side videos of every comparison and wrote notes.
-For this project the artist's eye is the primary evidence: the question is whether the result still looks like
-their drawing.
-
-\subsection{\wanone{} vs.\ \wantwo{}: motion on ink drawings}
-\label{sec:exp-wan21}
-\label{app:wan21}
-This is an early, informal comparison on one drawing (an old man with a cane), a few prompts and seeds.
-
-\paragraph{\wanone{} zero-shot.} With a prompt for a side-on walk, \wanone{} I2V-14B (832$\times$480, 81 frames,
-seed~1) tilted the camera down by about 92\,px and moved the arm and cane slightly. The man never walked.
-
-\paragraph{\wantwo{} zero-shot.} With similar prompts (Lightx2v, 640$\times$640), \wantwo{} produced figure motion that
-varied across the frame (median 11\,px, 90th percentile 29\,px, first to last frame), not a uniform slide.
-
-\paragraph{A \wanone{} debug LoRA.} The LoRA was trained over all timesteps (60 steps, 12 synthetic clips). At
-strength~1 it reduced camera drift from 92 to 45\,px and figure motion from 0.18 to 0.05, about 28\% of the base.
-
-\paragraph{Caveats.} The \wanone{} runs cropped a portrait drawing into a landscape frame and did not use Lightx2v, so
-part of the gap may be the setup. A controlled rerun with matched framing was planned but not done.
-
-\paragraph{Decision.} Switch to \wantwo{} and train only the low-noise expert.
 
 \subsection{Does the low-noise placement keep motion?}
 \label{sec:exp-debug}
-\paragraph{Setup.} A debug adapter: 6 drawings, 2 clips each of 17 frames, 100 steps, rank 16. It was compared with
-the base model on the old-man drawing, at the same seed, in explore mode, for seeds 1--3 (\cref{tab:debug-motion}).
-
-\paragraph{Result.} It kept 88--93\% of the figure motion, against about 28\% for the full-range \wanone{} LoRA. Camera
-drift was lower with the adapter on every seed. The old-man drawing is in the training split, so this is a motion
-check, not a test of style on unseen drawings. The differences between seeds are as large as the effect of the
-adapter.
-
-\begin{table}[t]
-  \centering
-  \caption{Motion with the debug adapter (strength 1) vs.\ the base model, same seed, explore mode.}
-  \label{tab:debug-motion}
-  \begin{tabular}{lccc}
-    \toprule
-    Seed & Figure-motion ratio & Drift, base (px) & Drift, adapter (px) \\
-    \midrule
-    1 & 0.896 & 23.4 & 20.2 \\
-    2 & 0.928 & 14.7 & 2.8 \\
-    3 & 0.880 & 24.4 & 18.3 \\
-    \bottomrule
-  \end{tabular}
-\end{table}
+A debug adapter (6 drawings, 2 clips each of 17 frames, 100 steps, rank 16) was compared with the base model on an
+old-man drawing, same seed, explore mode. It kept 88--93\% of the figure motion (seeds 1--3: 0.90, 0.93, 0.88), and
+camera drift was lower with the adapter on every seed. The drawing is in the training split, so this is a motion check,
+not a style test. Seed-to-seed differences are as large as the adapter's effect.
 
 \subsection{Ablation: synthetic line boil}
 \label{sec:exp-boil}
-\paragraph{Question.} Would adding synthetic line boil to every training clip make the adapter's output feel more
-hand-drawn?
+Adding about 2.3\,px of synthetic boil, on twos and threes, to every training clip lowered the motion ratio on all three
+seeds (0.81 / 0.87 / 0.87 against 0.90 / 0.93 / 0.88). Visually it added jitter and lost the movement of the fabric.
+Decision: no synthetic boil.
 
-\paragraph{Setup.} Boil was added at about 2.3\,px, on twos and threes. Otherwise the same 6 drawings, motions and
-settings as the debug adapter were used.
-
-\paragraph{Result.} The boil adapter lowered the motion ratio on all three seeds (0.81 / 0.87 / 0.87, against
-0.90 / 0.93 / 0.88). Visually it added jitter the artist did not want, and lost the movement of the fabric.
-
-\paragraph{Decision.} No synthetic boil in training.
-
-\subsection{Render mode: why the final pieces use the 4-step sampler}
+\subsection{Render mode}
 \label{sec:exp-modes}
-\paragraph{Question.} In the first hand tests, the style adapter looked right in explore mode. In final mode (20
-steps, CFG~3.5) the look was lost, and the face shifted and blurred. Which one causes this?
-\begin{itemize}
-  \item the adapter: its amount of training;
-  \item guidance (CFG 3.5);
-  \item the number of steps;
-  \item the handover point;
-  \item or the prompt?
-\end{itemize}
+In final mode (20 steps, CFG~3.5) the style looked lost and the face blurred. To find the cause, 15 variants $\times$ 2
+seeds on the beggar compared explore and final mode, no adapter, the debug adapter, S at 250--3000 steps, S3000 at 0.6,
+and in final mode CFG~1 on the low-noise half, an earlier handover, and 40 steps. In final mode the figure ripples and
+bounces in place, with or without an adapter, and the faces dissolve into thinly hatched blobs when the head turns; no
+change fixed it. In explore mode the beggar walks and the face keeps its shape. Motion ratios against no adapter were
+0.91--0.96 in explore mode and 0.87--0.94 in final mode. So the loss comes from final mode itself, not the adapter.
+Decision: explore mode for everything, reversing the original plan.
 
-\paragraph{Setup.} The beggar drawing, 81 frames, the new negative prompt. 15 variants $\times$ 2 seeds, plus 6
-variants with a calmer prompt:
-\begin{itemize}
-  \item \textbf{Modes:} explore and final.
-  \item \textbf{Adapters:} none; debug; S at 250, 500, 1000 and 3000 steps; S3000 at strength 0.6.
-  \item \textbf{Final-mode changes on S3000:} CFG~1 on the low-noise half only; handover at step 8 instead of 10;
-  40 steps; both changes together.
-\end{itemize}
-Runs: about 6\,min per final clip and 1\,min per explore clip, on 8 GPUs.
-
-\paragraph{Artist's assessment.}
-\begin{itemize}
-  \item \textbf{Final mode:} the figure ripples and bounces in place instead of walking, with or without an
-  adapter. When the head turns, the faces dissolve into thinly hatched blobs. No final-mode change fixed this: not
-  low-half CFG, not the handover, not 40 steps, not any checkpoint.
-  \item \textbf{Explore mode:} the beggar walks, and the face keeps its shape.
-  \item \textbf{Adapters in explore mode:} they hold the face and the rough shape of the feet exactly, but move a little
-  less flexibly and with slightly less contrast. On this drawing the artist slightly preferred no adapter.
-\end{itemize}
-
-\paragraph{Measured.} Motion ratios against no adapter, in the same mode and seed (seeds 1 / 2):
-\begin{itemize}
-  \item explore mode: debug 0.96 / 0.93, S1000 0.93 / 0.93, S3000 0.93 / 0.91;
-  \item final mode: 0.87--0.94 across adapter variants.
-\end{itemize}
-
-\paragraph{Conclusions.}
-\begin{itemize}
-  \item The poor motion and the face loss come from final mode itself, not from the adapter.
-  \item Explore mode gives real walking and keeps the look.
-  \item The adapters cost about 4--9\% of the motion in explore mode.
-\end{itemize}
-One drawing cannot settle whether the adapter is preferable to no adapter.
-
-\paragraph{Decision.} Explore mode becomes the main render mode. This reverses the original plan, which was to use
-the undistilled sampler for the principal comparisons.
-
-\todo{Figure \texttt{modes.pdf}: same seed, explore vs.\ final, 4 frames each, with and without S.}
-
-\subsection{Adapter strength and amount of training}
+\subsection{Adapter strength and training length}
 \label{sec:exp-strength}
-\paragraph{Setup.} Explore mode, beggar drawing, 2 seeds. Five adapters (debug; S at 500, 1000, 2000, 3000 steps) at
-seven strengths from 0.1 to 1.5, plus the base model: 72 clips in all.
-\Cref{tab:strength} gives the motion ratios.
+Explore mode, the beggar, 2 seeds: five adapters at seven strengths plus the base model, 72 clips (\cref{tab:strength}).
+Every ratio is at least 0.86, motion stiffens gradually with strength, and training length matters little: even at
+$1.5\times$ after 3000 steps, the adapter changes how the walk is drawn, not whether it happens.
 
 \begin{table}[t]
   \centering
-  \caption{Figure-motion ratio vs.\ no adapter (seed 1 / seed 2), explore mode, beggar drawing.}
+  \caption{Figure-motion ratio vs.\ no adapter (seed 1 / seed 2), explore mode, the beggar.}
   \label{tab:strength}
-  \small
-  \begin{tabular}{lccccccc}
+  \scriptsize
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{lccccc}
     \toprule
-    Adapter & $\times$0.1 & $\times$0.2 & $\times$0.3 & $\times$0.5 & $\times$0.75 & $\times$1 & $\times$1.5 \\
+    Strength & debug & S500 & S1000 & S2000 & S3000 \\
     \midrule
-    debug & 0.98/1.03 & 0.98/0.96 & 0.98/0.93 & 0.96/0.94 & 0.97/0.93 & 0.96/0.93 & 0.93/0.89 \\
-    S500  & 1.02/0.97 & 1.00/0.98 & 0.96/0.95 & 0.95/0.96 & 0.95/0.99 & 0.94/0.95 & 0.93/0.92 \\
-    S1000 & 1.00/0.97 & 0.96/0.94 & 0.95/0.95 & 0.96/0.95 & 0.94/0.95 & 0.93/0.90 & 0.97/0.91 \\
-    S2000 & 1.00/0.95 & 0.99/0.95 & 0.96/0.93 & 0.93/0.96 & 0.96/0.91 & 0.93/0.90 & 0.94/0.86 \\
-    S3000 & 0.99/0.99 & 0.99/0.94 & 0.97/0.96 & 0.94/0.96 & 0.92/0.90 & 0.93/0.90 & 0.93/0.87 \\
+    0.1  & .98/1.03 & 1.02/.97 & 1.00/.97 & 1.00/.95 & .99/.99 \\
+    0.2  & .98/.96 & 1.00/.98 & .96/.94 & .99/.95 & .99/.94 \\
+    0.3  & .98/.93 & .96/.95 & .95/.95 & .96/.93 & .97/.96 \\
+    0.5  & .96/.94 & .95/.96 & .96/.95 & .93/.96 & .94/.96 \\
+    0.75 & .97/.93 & .95/.99 & .94/.95 & .96/.91 & .92/.90 \\
+    1.0  & .96/.93 & .94/.95 & .93/.90 & .93/.90 & .93/.90 \\
+    1.5  & .93/.89 & .93/.92 & .97/.91 & .94/.86 & .93/.87 \\
     \bottomrule
   \end{tabular}
 \end{table}
 
-\paragraph{Result.} No setting freezes the figure: every ratio is at least 0.86. Motion stiffens gradually with
-strength. Training length matters little for motion: S500 and S3000 behave alike.
-
-Low-noise placement does what it was meant to. Even at $1.5\times$ strength after 3000 steps, the adapter changes how
-the walk is drawn, not whether it happens.
-
-\todo{Artist's notes on the strength grids (where the look appears, where motion stiffens). The final pieces use
-S1000 at 0.25, chosen in hand tests.}
-
 \subsection{Input preparation}
 \label{sec:exp-input}
-\paragraph{The problem.} Scripted clips looked clearly worse than clips made by hand in ComfyUI, although every render
-setting matched: adapters and strengths, steps, CFG, shift, Lightx2v, prompt, negative prompt and size.
-
-\paragraph{The cause: the input image.}
-\begin{itemize}
-  \item \textbf{First version:} it fitted the whole photo onto a white canvas, giving a smaller figure, paper bands and
-  the page edge.
-  \item \textbf{Second version:} it centre-cropped as ComfyUI does, but resized with an area-averaging filter. That
-  halved the line sharpness of the input: Laplacian variance 3150, against 6800 for ComfyUI's bilinear resize. The
-  first frames of the resulting clips measured 1776 against 2765.
-\end{itemize}
-
-\paragraph{Fix.} The pipeline now hands ComfyUI the original photo, so scripted and hand-made runs see an identical
-input.
-
-\paragraph{Caveat for the earlier experiments.} The render-mode and strength sweeps used a cleaned, smoothly resized
-copy of the drawing. Comparisons between their variants are fair, but their absolute quality is below what the same
-settings give from the original photo.
-
-\paragraph{Lesson.} On drawings this fine, input resampling is a first-order variable.
+Scripted clips looked clearly worse than hand-made ones in ComfyUI, with every render setting matched. The cause was the
+input image: the first scripted version fitted the whole photo onto a white canvas (a smaller figure, paper bands, the
+page edge); the second centre-cropped as ComfyUI does but resized with area averaging, halving the input's line
+sharpness (Laplacian variance 3150 against 6800 for ComfyUI's bilinear resize; 1776 against 2765 in the clips' first
+frames). The pipeline now hands ComfyUI the original photo. The render-mode and strength sweeps above used a smoothed
+copy, so their comparisons are fair but their absolute quality is lower. On drawings this fine, resampling is a
+first-order variable.
 
 \subsection{The structural adapter L}
 \label{sec:exp-l}
-\paragraph{Preliminary hand tests.} These used ComfyUI in explore mode on the beggar drawing, with L at step 750 of
-1500. L was used alone and stacked on S at partial strength.
-
-\paragraph{Artist's assessment.} The early results ``seem great''. L captured the cloth dynamics while keeping the
-rough cross-hatching and the boiling quality of the drawings. The artist called it a ``huge'' benefit, more than the
-style adapter alone. The best hand-made clip used S1000 at 0.25 and L750 at 1.0. It is the reference for the long take
-(\cref{sec:longtakes}).
-
-\paragraph{Interpretation.} The Blender renders lay hatching in screen space and re-form it every
-frame, which I had listed as a limitation of the renderer (\cref{sec:data-blender}). L appears to have learned this as
-marks that are redrawn from frame to frame: the hand-drawn re-drawing the project was looking for. The motion of the
-cloth comes from the simulated cloak.
+Hand tests in ComfyUI, explore mode, the beggar, with L at step 750 of 1500, alone and stacked on S. The results
+``seem great'': L captured the cloth dynamics while keeping the rough cross-hatching and the boiling quality of the
+drawings, a ``huge'' benefit over S alone. The best clip used S1000 at 0.25 and L750 at 1.0: clip~24, which defined the
+recipe. The Blender renders lay hatching in screen space and re-form it every frame; L appears to have learned this as
+marks redrawn from frame to frame, the hand-drawn quality the project was looking for.

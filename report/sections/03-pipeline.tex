@@ -1,0 +1,141 @@
+\section{The pipeline}
+\label{sec:pipeline}
+
+The input is one photographed drawing and a sentence describing the motion; the output is a take of any length, or a
+seamless loop (\cref{fig:overview}). Each stage below is a scripted step that runs as a batch job on Sol.
+
+\subsection{Stage 1: clips that keep the line}
+\label{sec:stage-generate}
+
+\paragraph{Base model.} \wantwo{} I2V-A14B has open weights (Apache~2.0), conditions on one image plus text, can be
+trained per expert in musubi-tuner~\cite{musubi}, runs natively in ComfyUI~\cite{comfyui} with 4-step distillation, and
+trains on one A100 80\,GB with an fp8 base. Newer Wan releases are hosted only, and other open models lack the expert
+split that the next paragraph relies on.
+
+\paragraph{Adapters on the low-noise expert only.} The high-noise expert decides the coarse layout of each frame,
+and with it what moves and where. The low-noise expert turns that layout into lines, hatching and faces, which is
+where my style lives. So both adapters are trained on, and loaded into, only the low-noise expert, and the high-noise
+expert keeps its pretrained motion prior. Training samples timesteps 0--900 of 1000 (the low-noise range in
+musubi-tuner's recipe) at shift~3, which puts more samples at the low noise levels where strokes form than inference's
+shift~5 does.
+
+\paragraph{Data.} The corpus is 73 phone photos of standalone ink drawings, mostly figures and faces, split once by
+drawing into 55 train, 7 validation and 11 test. For training, each photo is cleaned: the paper is flattened by
+dividing out a max-filtered, blurred estimate of it, tones are levelled, specks removed, and the drawing cropped and
+padded (never distorted) to $480\times832$ or $832\times480$. At inference, the model is given the original photo,
+which the workflow crops and resizes itself; a smoothing resize beforehand halved the input's line sharpness and
+visibly weakened the clips (\cref{sec:exp-input}).
+
+\paragraph{Style adapter S.} For image-to-video, a still drawing is a poor training example: the first frame is
+given, so a one-frame clip only asks the model to copy its input. Instead, each training drawing becomes four 33-frame
+clips of gentle synthetic motion: a pan of 2--5\%, a sway of 1--3$^\circ$, a slow zoom, a smooth ``breathing''
+deformation of about 4\,px, or a mix. Frame~0 is the drawing exactly, and every frame is resampled once from the
+original so the ink stays crisp. Captions start with the trigger phrase \trigger{}. These clips teach the look of my
+line under small movements, but not how a mark should change when the form it describes changes.
+
+\paragraph{Structural adapter L.} With S alone, dark passages travelled with the surface like a print on fabric when an
+arm extended or cloth moved. L is a second low-noise adapter trained only on ink animation rendered in
+Blender~\cite{blender}: a Mixamo~\cite{mixamo} character in a cloth-simulated cloak, animated with motion capture, and
+drawn in every frame by a toon shader (solid black masses), mid-tone hatching and Freestyle~\cite{grabli2010freestyle}
+lines (\cref{fig:blender}). Because everything is recomputed from geometry and light, shadows, folds and contours
+re-form when the body bends or turns, which my drawings cannot show. The 124 training clips (33 frames, $480\times832$)
+cover arm movements, bending, turning, kneeling and sitting, walking and weight shifts, with randomized camera, light,
+hatching, line width, cloak and framing. Captions never contain the trigger phrase, and L never sees my drawings. Two
+flaws were kept: the cloak simulation failed in about 30 long clips, and hatching is laid in screen space, so it
+re-forms every frame. The second turned out to help: L appears to have learned it as marks that are redrawn from frame
+to frame (\cref{sec:exp-l}).
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.85\linewidth]{blender_frames.jpg}
+  \caption{Training data for L: shading, folds and hatching are recomputed from the geometry in every frame.}
+  \label{fig:blender}
+\end{figure}
+
+\paragraph{Training.} Both adapters are trained with musubi-tuner on the fp16 low-noise expert (fp8 base weights,
+gradient checkpointing, 8-bit AdamW at $10^{-4}$, cached VAE latents and text embeddings) on one A100 80\,GB
+(\cref{tab:train}).
+
+\begin{table}[t]
+  \centering
+  \caption{Adapter training (\wantwo{} I2V-A14B low-noise expert, timesteps 0--900, shift 3).}
+  \label{tab:train}
+  \small
+  \begin{tabular}{lcc}
+    \toprule
+     & S (\texttt{wan22\_lo\_r32}) & L (\texttt{wan22\_L\_ink\_r16}) \\
+    \midrule
+    Data & 220 warp clips & 124 Blender clips \\
+    Frames per clip & 33 & 33 \\
+    Rank / alpha & 32 / 16 & 16 / 8 \\
+    Steps (used) & 3000 (1000) & 1500 (750) \\
+    Passes over data & $\approx$14 & $\approx$12 \\
+    Wall time & 10.2\,h & \tbd{} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{The recipe.}
+\label{sec:recipe}
+Clips are generated in explore mode (81 frames at 16\,fps, $480\times832$) with S at step 1000 and strength 0.25 and L at
+step 750 and strength 1.0, from the original photo and my prompt. I call this \emph{the clip-24 recipe}, after the
+hand-made clip that defined it (\cref{fig:teaser}). The negative prompt lists failure modes only, because Wan's default
+contains ``style, artwork, painting'' and, at CFG above 1, pushes output away from looking like artwork.
+
+\subsection{Stage 2: a pool of clips}
+\label{sec:stage-pool}
+
+The recipe is run with several seeds on the same drawing and prompt; for the beggar, 9 clips (\cref{sec:seeds}). A
+take uses about 3\,s of each 5\,s clip, so the pool needs one clip per 3\,s of walk.
+
+I measure every transition in \emph{normal frame steps}: the image change between two frames divided by the median
+frame-to-frame change inside a clip (1.0 is an ordinary step). For each ordered pair of clips, a join search finds the
+cut where the outgoing clip's last 3 frames best match the 3 frames before the incoming clip's first frame, in pose and
+in direction of motion. An order of the clips is then chosen to keep the worst join as small as possible. Clips start
+from the drawing's standing pose, so cuts land mid-clip, where the walk is under way.
+
+\subsection{Stage 3: joining with VACE}
+\label{sec:stage-join}
+
+Even the best cut between two independent clips is a jump of about 2.4 normal steps or more (\cref{sec:floor}), so
+the join stage does not cut: it redraws.
+
+\paragraph{The VACE window.} At each join I build a 41-frame control video for Wan~2.2 Fun VACE A14B~\cite{wanfunvace}:
+8 real frames of the outgoing clip, 25 grey frames to fill, and 8 real frames of the incoming clip, with a mask marking
+the grey frames for generation. The 25 generated frames replace the last 10 frames before the cut, the first 10 after
+it, and add 5 new frames, so the walk carries through and the drawing changes gradually instead of at once. Each join is
+rendered with 2 seeds (20 steps, CFG~3.5, no adapters; \cref{app:settings}) and the seed with the best score is spliced
+in. The score weights the largest step most, adds the change in ink cover, darkness, edge density and face detail
+against the real frames, and penalizes a stall; I can override it (\cref{sec:piece}).
+
+\paragraph{Paper and ink.} VACE's frames came out with paper up to 4--5 grey levels darker than the real frames around
+them and marks up to 5\% lighter, which made the joins visible as flicker. For each generated frame I estimate the
+paper (a max-filter removes the ink, then a blur) and the ink as a soft opacity, replace the paper with the real frames'
+paper (blending from one clip's to the next across the join), and match the ink darkness with a gentle gain clipped to
+0.75--1.3. Only the regenerated frames are touched (\cref{fig:vacejoin}).
+
+\paragraph{Timing.} Each seed places the figure slightly differently on the page, and VACE resolves the difference
+within a second. An optional steadying step re-times that sideways shift as a glide over about three seconds. Hand
+retiming lets me slow chosen frames with in-between frames, as an animator would (\cref{sec:piece}).
+
+\paragraph{Endless.} Every join depends only on the two clips it connects, so joins are independent jobs, and the
+take grows by one clip and one join at a time. A closing join from the last clip back into the first, entered
+mid-stride, makes the take a seamless loop. A longer walk without repetition needs only more seeds.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.92\textwidth]{vace_join.jpg}
+  \caption{One VACE join (clip 24 $\rightarrow$ seed 11): 3 real frames of each clip around 7 of the regenerated
+  frames; top as generated, bottom with the paper and ink matched to the real frames. \vid{joins, raw vs.\ normalized}}
+  \label{fig:vacejoin}
+\end{figure*}
+
+\subsection{System}
+\label{sec:system}
+All heavy work runs as Slurm jobs on Sol: training and inference on single A100s, the Blender renders as a CPU array
+job. ComfyUI runs interactively through an SSH tunnel for hand-tuning, and headless in batch jobs, where a Python client
+submits workflows over its HTTP API, patching nodes by their titles so a re-exported workflow does not break the
+scripts. Every sweep, long take and join set is a YAML file. Code is developed on a laptop with unit tests against a mock
+ComfyUI server. The tools are: A/B and sweep runners for controlled comparisons, a replay tool that re-renders a hand-made
+clip from the workflow embedded in its MP4, a long-take runner for continuation, the VACE joiner (join, score, assemble,
+normalize, steady, loop), and a browser page for inspecting cut points by hand.

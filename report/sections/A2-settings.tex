@@ -1,11 +1,12 @@
 \section{Settings, runs and prompts}
 \label{app:settings}
 
-\subsection{Inference settings}
-\begin{table}[h]
+\begin{table*}[t]
   \centering
+  \caption{Inference settings.}
+  \label{tab:settings}
   \small
-  \begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{3.2cm}X}
+  \begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2.6cm}X}
     \toprule
     Clip-24 recipe & \wantwo{} I2V-A14B, fp8-scaled experts; Lightx2v 4-step LoRAs on both experts; 4 steps (2 high + 2
       low), CFG~1, shift~5, Euler, simple schedule; 81 frames at 16\,fps; S (step 1000) $\times$0.25 and L (step 750)
@@ -13,21 +14,23 @@
     SVI long takes & SVI 2.0 Pro LoRAs (rank 128) $\times$1.0 on both experts, after Lightx2v; 6 steps (3 + 3); anchor =
       the re-cropped drawing; 1 motion latent; first 5 frames of each continuing segment dropped; 3 seeds per segment \\
     VACE joins & Wan 2.2 Fun VACE A14B, fp8-scaled experts; 20 steps (10 + 10), CFG~3.5, shift~5, Lightx2v off, no
-      adapters; 8 context frames each side, 8 + 8 regenerated + 1 new (33-frame window); 2 seeds per join, the one with
-      the smallest largest step kept \\
+      adapters; 41-frame window: 8 context frames each side, 10 + 10 redrawn + 5 new; 2 seeds per join. Score: 4 $\times$
+      the largest step above 1, + 0.25 $\times$ the sum of steps above 1, + the change in ink cover, darkness, edges and
+      face detail against the real frames, + 5 for a stall; lowest kept unless overridden \\
+    Paper and ink & paper: max-filter (9$\times$9 at quarter size) + blur; ink as soft opacity $1 - I/\text{paper}$; paper
+      replaced by the real frames' (blended across the join); ink gain clipped to 0.75--1.3; regenerated frames only \\
     \bottomrule
   \end{tabularx}
-\end{table}
+\end{table*}
 
-\subsection{All long-take runs}
-\label{app:longtake-runs}
-\begin{table}[h]
+\begin{table*}[t]
   \centering
   \caption{Every long-take run on the beggar (\texttt{configs/shots/longtake\_*.yaml}, \texttt{configs/vace/*.yaml}).
   Darkness: mean depth of the marks (clip~24: 89). Motion relative to clip~24.}
   \label{tab:allruns}
-  \scriptsize
-  \begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{2.1cm}>{\raggedright\arraybackslash}p{4.2cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{3.4cm}}
+  \label{app:longtake-runs}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2.0cm}>{\raggedright\arraybackslash}p{5.2cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{4.2cm}}
     \toprule
     Run & Method / change & Measured & My assessment \\
     \midrule
@@ -36,34 +39,35 @@
     C & plain I2V from one mid-stride frame, 6 segments & darkness 90--93; character drift & drifts to comic outlines \\
     A2 & SVI, 6 steps & motion 65--73\%; studio strip at the left edge & no drift; easel visible \\
     A3 & SVI 0.7 on both experts & darkness 83 $\rightarrow$ 105 & lots of style drift \\
-    A5 & A2 on the re-cropped photo & no off-page drift (all 9 candidates) & lines shift less than wanted; crook cane \\
+    A5 & A2 on the re-cropped photo & no off-page drift (all 9 candidates) & lines shift less than wanted \\
     A6 / A6h & A5 + Lightx2v 0.5 on the high-noise expert (/ + head-turn prompts) & darkness up to 98--99 & doesn't walk; more drift \\
     A7a & A5 + SVI 0.5 on the low-noise expert & darkness 97 $\rightarrow$ 122 & rough but drifts \\
     A7b & A5 + L $\times$1.5 & darkness 91 $\rightarrow$ 101 & --- \\
-    A7c & A5 + head-turn prompt per segment & smoothest joins (1.1--1.8) & looks best (round 3); 12-segment version made \\
+    A7c & A5 + head-turn prompt per segment & smoothest joins (1.1--1.8) & looks best (round 3) \\
     A8 / A8b & A7c at 4 steps / with L $\times$1.5 & --- & not bad; face loses roughness \\
-    \textbf{A9} & A7c opened with clip~24 & darkness 88--91; 14.5\,s & \textbf{best take} \\
+    \textbf{A9} & A7c opened with clip~24 & darkness 88--91; 14.5\,s & \textbf{best continuation} \\
     A10 & A9 + S $\times$0.5 & output changed little & not clearly better \\
     A11 & A9 + dynamic anchor from 9 good clips & no close pool frame after segment 2 & unimpressed \\
     \midrule
     clip-24 seeds & plain I2V, the recipe, seeds 11--14, 21--24 & style difference 0.03--0.07 & ``keep my art style'' \\
     Pool cuts & the 9 clips, join search, cut / dissolve / morph / in-betweens & joins 2.54--3.08 & jarring \\
-    Wan bridges & FLF, 5 + 4 new + 4 frames & end frames ignored; darker & worse than cuts \\
-    VACE & 8 + 17 + 8, 2 seeds per join, + normalization and steadying & largest steps 1.60--1.82 & pretty good; the loop too \\
+    Wan bridges & first-last-frame, 5 + 4 new + 4 frames & end frames ignored; darker & worse than cuts \\
+    VACE 17 & 8 + 17 + 8, 2 seeds per join, + paper/ink and steadying & largest steps 1.60--1.82 & pretty good; the loop too \\
+    \textbf{VACE 25} & 8 + 25 + 8, 2 seeds per join, + paper/ink & largest steps 1.61--1.89; face 0.80--0.95 & \textbf{the finished piece} (join 8 by hand) \\
+    VACE 33 & 8 + 33 + 8 & rendered & not yet reviewed \\
     \bottomrule
   \end{tabularx}
-\end{table}
+\end{table*}
 
-\subsection{Prompts}
-\paragraph{Walking (all beggar clips).} \textit{baazink style, black ink drawing on white paper. A hunched old beggar
-shuffles slowly toward the left of the frame, leaning on his walking stick with each step. He holds a small bowl out
-steadily in front of him in his right hand. His head stays turned toward the left, looking ahead in the direction he
-walks with weary, hopeful eyes, with only a couple of brief, slight glances back toward the right before turning
+\paragraph{Walking prompt (all beggar clips).} \textit{baazink style, black ink drawing on white paper. A hunched old
+beggar shuffles slowly toward the left of the frame, leaning on his walking stick with each step. He holds a small bowl
+out steadily in front of him in his right hand. His head stays turned toward the left, looking ahead in the direction
+he walks with weary, hopeful eyes, with only a couple of brief, slight glances back toward the right before turning
 forward again. His body sways with his uneven, limping steps, the cane planting and lifting in rhythm. His shadow on
 the ground moves with him. Shadows on his face shift as he turns his head. Lines shift as he moves. Locked-off shot, no
 zoom, no pan. Slow, labored, melancholic motion.}
 
-\paragraph{VACE joins.} \textit{A continuous hand-drawn black ink animation of a hunched elderly beggar walking slowly
+\paragraph{VACE prompt.} \textit{A continuous hand-drawn black ink animation of a hunched elderly beggar walking slowly
 with a wooden walking stick and a bowl. Natural, uninterrupted forward walking motion. Preserve the character's
 anatomy, facial features, clothing folds, dense scratchy cross-hatching, irregular pen strokes, heavy black shadows
 and fine linework. Consistent paper background and ink density. Static camera. The motion continues naturally from
@@ -71,6 +75,6 @@ the preceding frames into the following frames.}
 
 \paragraph{Comparison drawings.} \todo{The prompts for the other two drawings.}
 
-\subsection{Reproducing the results}
-The code, configurations and workflows are in the project repository \todo{link}. Every experiment is logged with its
-settings, job IDs and outputs in \texttt{docs/experiments.md}; \texttt{docs/media\_catalog.md} indexes every video.
+\paragraph{Reproducing the results.} The code, configurations and workflows are in the project repository
+\todo{link}. Every experiment is logged with its settings, job IDs and outputs in \texttt{docs/experiments.md};
+\texttt{docs/media\_catalog.md} indexes every video.

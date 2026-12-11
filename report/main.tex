@@ -1,22 +1,22 @@
 % CSE 593 Applied Project report.
 % Build locally:  make            (Tectonic; output build/main.pdf)
-% Overleaf:       upload this folder (or push via Overleaf Git); main.tex is the root, compiler pdfLaTeX.
+% Overleaf:       main.tex is the root, compiler pdfLaTeX.
 % Keep it pdfLaTeX-compatible (no fontspec / CJK) so it builds the same in both places.
-\documentclass[11pt]{article}
+\documentclass[10pt,twocolumn]{article}
 
-\usepackage[margin=1in]{geometry}
+\usepackage[margin=0.75in,columnsep=0.28in]{geometry}
 \usepackage[T1]{fontenc}
-\usepackage{lmodern}
+\usepackage{newtxtext,newtxmath}
 \usepackage{microtype}
-\usepackage{amsmath,amssymb}
 \usepackage{graphicx}
 \usepackage{tikz}
-\usetikzlibrary{positioning}
+\usetikzlibrary{positioning,fit,calc}
 \usepackage{booktabs}
 \usepackage{tabularx}
 \usepackage{xcolor}
-\usepackage{caption}
-\usepackage{subcaption}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{enumitem}
+\setlist{itemsep=1pt,topsep=3pt,parsep=0pt,leftmargin=*}
 \usepackage[numbers,sort&compress]{natbib}
 \usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
 \usepackage[capitalise,noabbrev]{cleveref}
@@ -33,11 +33,10 @@
 
 % Names used throughout, so they stay consistent.
 \newcommand{\wantwo}{Wan~2.2}
-\newcommand{\wanone}{Wan~2.1}
 \newcommand{\trigger}{\texttt{baazink style}}
 
-\title{Animating Expressive Ink Drawings with Personalized Video Diffusion\\[0.4em]
-  \large From single clips to an endless walk\\[0.6em]
+\title{\textbf{Endless Motion Without Resolution}\\[0.3em]
+  \large A pipeline for animating expressive ink drawings with personalized video diffusion\\[0.5em]
   \normalsize CSE 593 Applied Project Report}
 \author{Baaz Singh Jhaj\\
   Arizona State University\\
@@ -48,40 +47,44 @@
 \maketitle
 
 \begin{abstract}
-I draw figures in black ink, and the marks do much of the work: a single dark passage can be a shadow, a fold and a
-contour at once. This project animates such drawings from one image and a sentence of motion, so that every frame
-still looks drawn by me. I adapt the open image-to-video model \wantwo{} I2V-A14B with two low-rank adapters, both
-placed on its low-noise (detail) expert only: a style adapter trained on synthetic motion clips of 55 of my drawings,
-and a structural adapter trained on procedurally rendered ink animations whose shading is recomputed from geometry
-every frame. This placement keeps 86--103\% of the base model's motion, where a conventional adapter on \wanone{} kept
-about 28\%. Single 5-second clips made this way keep my line consistently across seeds, and \todo{compare favourably
-with base \wantwo{} and a commercial system (Kling) on three drawings}. Making them last longer is harder: continuing a
-clip drifts or softens the most ambiguous parts of the drawing, and independently generated clips are never closer
-than about 2.4 frame steps, so any join must morph. Joining with VACE, a masked video in-filling model, plus re-lighting
-and steadying the joins, produced a 26\,s take and a seamless 23\,s loop of a walking beggar.
+I draw figures in black ink, and the marks do much of the work: one dark passage can be a shadow, a fold and a
+contour at once. The piece I set out to make is a hunched beggar from one of my drawings, walking forward and never
+arriving: \emph{endless motion without resolution}. This report presents a pipeline that makes such a piece from one
+drawing and one sentence of motion, in three stages. \emph{Generate:} the open image-to-video model \wantwo{}
+I2V-A14B, with two low-rank adapters on its low-noise (detail) expert only, turns the drawing into 5\,s clips that keep
+my line from seed to seed while keeping 86--103\% of the base model's motion. One adapter learns my marks from 55 of
+my drawings; the other learns how marks re-form with the body from procedurally rendered ink animation. \emph{Pool:}
+many seeds of the same drawing give a pool of walks to draw from. \emph{Join:} independent generations are never
+closer than about 2.4 normal frame steps, so clips cannot simply be cut together; a masked video in-filling model
+(VACE) regenerates 25 frames around each join, after which the paper and ink are matched to the real frames and the
+timing can be adjusted by hand. The joins' largest steps are 1.6--1.9 normal steps, against 2.5--3.1 for the best
+cuts. Because every clip can be joined to the next, and the last back to the first, the walk can be extended
+indefinitely or looped seamlessly. Continuing a clip segment by segment, including with Stable Video Infinity, drifts or
+softens the face. The finished piece is a 30\,s walk and a seamless 27\,s loop.
+\todo{One clause on single clips vs.\ base \wantwo{} and Kling, once the comparison exists.}
 \end{abstract}
 
 \input{sections/01-introduction}
 \input{sections/02-background}
-\input{sections/03-why-i2v}
-\input{sections/04-data}
-\input{sections/05-method}
-\input{sections/06-system}
-\input{sections/07-single-clips}
-\input{sections/08-long-takes}
-\input{sections/09-pieces}
-\input{sections/10-limitations}
-\input{sections/11-conclusion}
+\input{sections/03-pipeline}
+\input{sections/04-results}
+\input{sections/05-piece}
+\input{sections/06-limitations}
+\input{sections/07-conclusion}
 
 \section*{Acknowledgments and use of AI tools}
 I thank Dr.\ Pavan Turaga for supervising this project. I designed the project: the artistic goals, the choice of
 approach, the experiments and their order, the evaluation of every result, and the decisions taken from them. Claude
 Code (Anthropic), an AI coding assistant, implemented the software under my direction (data preparation, training
-and inference pipelines, comparison and long-take tools, and analysis scripts) and assisted with drafting this report;
-I reviewed, corrected and approved all text. All artwork in the training data and all drawings shown are my own.
+and inference pipelines, comparison, joining and finishing tools, and analysis scripts) and assisted with drafting this
+report; I reviewed, corrected and approved all text. The sound in the finished piece was generated with Mirelo AI from
+the video. The title poem is by Khalil Gibran (\emph{Sand and Foam}, 1926). All artwork in the training data and all
+drawings shown are my own.
 
+{\small
 \bibliographystyle{plainnat}
 \bibliography{refs}
+}
 
 \appendix
 \input{sections/A1-diagnostics}

@@ -27,6 +27,9 @@ SRC = {
     "A": AP / "longtake/beggar_take_A_svi/long_take.mp4",
     "A9": AP / "longtake/beggar_take_A9_clip24_open/long_take.mp4",
     "vace": AP / "sol_mirror/outputs/vace/vace_pool_take",
+    "piece_title": AP / "final results/beggar_walk_poem.mp4",
+    "piece_walk": AP / "final results/beggar_walk_25frame_B7_TITLED.mp4",   # 3 s title card, then the walk
+    "piece_wide": AP / "final results/fullscreen_16x9/beggar_walk_the_beggar_16x9.mp4",
 }
 FONT = cv2.FONT_HERSHEY_SIMPLEX
 
@@ -164,3 +167,13 @@ if (v / jid / "frames").exists() and (v / "normalized" / jid).exists():
         return np.hstack([pad(c, 2) for c in cells])
     save("vace_join.jpg", pad(np.vstack([row_label(strip(gen), "VACE, raw", 120),
                                          row_label(strip(norm), "normalized", 120)])))
+
+# 7. the finished piece: title card, three moments of the walk, the 16:9 version
+if all(SRC[k].exists() for k in ("piece_title", "piece_walk", "piece_wide")):
+    H = 300
+    tiles = [label(fit(frames(SRC["piece_title"], [32])[0], 173, H), "title")]
+    for t in (4, 13, 24):                                   # seconds into the walk (after the 3 s card)
+        tiles.append(label(fit(frames(SRC["piece_walk"], [int((t + 3) * 16)])[0], 173, H), f"{t} s"))
+    wide = frames(SRC["piece_wide"], [int(20 * 16)])[0]
+    tiles.append(label(fit(wide, 533, H), "16:9 version"))
+    save("piece.jpg", pad(np.hstack([pad(x, 3) for x in tiles])))

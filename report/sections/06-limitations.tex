@@ -1,0 +1,36 @@
+\section{Limitations and future work}
+\label{sec:limitations}
+
+\paragraph{Limitations.}
+\begin{itemize}
+  \item \textbf{One drawing for the long take}, three for the single-clip comparison. The held-out drawings guaranteed
+  unseen inputs but were not used for a systematic evaluation.
+  \item \textbf{The artist as the judge}: the right judge for a tool meant to reproduce my hand, but one person, not a
+  user study. The measures are proxies: figure motion counts line boil as motion, and none checks whether a mark was
+  redrawn \emph{correctly} for the new form.
+  \item \textbf{Joins still morph} where the two clips differ most, because of the floor between independent
+  generations. The finished piece also relies on one hand-picked seed and hand retiming.
+  \item \textbf{Training data.} S learns from warped stills, never from articulation I drew; L learns from one 3D
+  character in screen-space hatching. Neither was trained with the 4-step distillation it is used with.
+  \item \textbf{The commercial comparison} is one system, at one point in time, with \todo{N} tries per drawing.
+\end{itemize}
+
+\paragraph{Self-distillation.} The recipe produces clips I like, but only some of the time. The pipeline's own best
+output could train a better generator: generate with the recipe on many training drawings (e.g.\ 25--30 drawings
+$\times$ 4--6 seeds $\times$ a few prompts, never the test drawings); keep the clips where both the motion and the marks
+are right, using the rejects as negatives; train a new low-noise adapter on the kept clips, which carry real articulated
+motion in my style instead of warped stills; and evaluate it against the recipe on held-out drawings. The risks are that
+it learns the model's own artifacts and cannot exceed its best training clips; the expected gain is a recipe that works
+on the first seed more often, which makes the pool cheaper.
+
+\paragraph{Fine-tuning VACE on my clips.} My adapters barely affect VACE, which takes its style from the context
+frames. An adapter trained on VACE's own task could change the redrawn frames directly. The training data would be
+spans masked out of good recipe clips, chosen where the \emph{pose changes} (the head turning from facing forward, a
+stride, the cane planting), since redrawing a changing form is the hardest part. The open risk is that such spans sit
+inside one continuous clip, whose two sides match, while a real join connects two different drawings, so the benefit on
+real joins must be measured, not assumed. Estimated effort: 1--1.5 days.
+
+\paragraph{Clips designed to join, and endless playback.} Generating each new clip from a frame of the previous one,
+with VACE only smoothing the handoff, would lower the floor at the joins. Because joins are independent jobs, the
+pipeline could also run ahead of playback, rendering new clips and joins while the walk plays, for an installation
+that never repeats.

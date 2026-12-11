@@ -1,85 +1,39 @@
 \section{Background}
 \label{sec:background}
 
-\subsection{Video diffusion with flow matching}
-Modern video generators are trained with flow matching~\cite{lipman2023flow,liu2023rectified}.
+\paragraph{Why image-to-video.} Four requirements decide the approach: one standalone drawing as input (my corpus has
+no drawn sequences, only single poses); motion described in words, without filmed reference; every frame drawn in my
+style, with marks redrawn as the form changes; and an open model I can adapt on Sol. Keyframe
+inbetweening~\cite{xing2024tooncrafter} needs two or more drawn keys per shot. Rigging and mesh
+warping~\cite{smith2023animated} move the marks rigidly, like a print. Per-frame image redrawing flickers.
+Video-to-video transfer needs filmed motion for every shot, and text-to-video cannot start from a given drawing.
+Image-to-video with adapters meets all four.
 
-\paragraph{Training.} A clean video latent $x_0$ is mixed with Gaussian noise $\epsilon$ at a noise level
-$\sigma\in[0,1]$:
-\begin{equation}
-  x_\sigma = (1-\sigma)\,x_0 + \sigma\,\epsilon .
-\end{equation}
-The network learns the velocity $v = \epsilon - x_0$ that points from data to noise.
+\paragraph{\wantwo{} image-to-video.} Wan~\cite{wan2025} is a family of open-weight video diffusion transformers,
+trained with flow matching, that work in the latent space of a causal 3D VAE (clip lengths of $4n+1$ frames; I use 81
+frames at 16\,fps, about 5\,s). The input image is encoded and given to the model with a mask marking the known frame.
+\wantwo{} I2V-A14B splits generation between two 14B experts by noise level: a \emph{high-noise expert} runs the
+first part of the sampling schedule, where layout and motion form, and a \emph{low-noise expert} finishes it, where
+edges, texture and detail form. The split is by noise level, so it is a useful tendency, not a guaranteed separation of
+motion from appearance.
 
-\paragraph{Sampling.} Generation integrates this velocity from $\sigma=1$ (pure noise) to $\sigma=0$ over a schedule of
-steps. A timestep \emph{shift}~\cite{esser2024scaling} bends the schedule so that more steps are spent at high noise,
-where large-scale structure is decided. \wantwo{}'s image-to-video model uses shift~5 at inference. Training can use
-a different shift, because it changes only how often each noise level is sampled.
+\paragraph{LoRA.} A low-rank adapter~\cite{hu2022lora} freezes a weight matrix $W$ and learns an update
+$W' = W + s\,\tfrac{\alpha}{r}BA$ of rank $r$, applied at a strength $s$ chosen at inference. Adapters on the same
+weights add, so they can be stacked; in \wantwo{} each expert is a separate network, so an adapter is trained for, and
+loaded into, one expert.
 
-\paragraph{Guidance.} Classifier-free guidance (CFG) runs the model twice per step, with the prompt and with a negative
-prompt, and pushes the result away from the negative. At CFG~$=1$ only the positive branch runs, so the negative prompt
-has no effect.
+\paragraph{Step distillation.} LightX2V~\cite{lightx2v} provides 4-step distillation LoRAs for both experts, used at
+classifier-free guidance (CFG) 1. I call this \emph{explore mode} (2 + 2 steps, about 1\,min per clip on an A100), and
+the undistilled sampler \emph{final mode} (20 steps, CFG~3.5, about 6\,min). Explore mode became the main mode
+(\cref{sec:exp-modes}).
 
-\subsection{Wan image-to-video models}
-Wan~\cite{wan2025} is a family of open-weight video diffusion transformers that operate in the latent space of a
-causal 3D VAE. The VAE compresses the first frame alone, then every further four frames into one latent frame, so clip
-lengths are of the form $4n+1$ (we use 81 frames at 16\,fps, about 5\,s).
-
-For image-to-video, the conditioning image is encoded and concatenated to the noisy latent together with a mask that
-marks which latent frames are given.
-
-\begin{itemize}
-  \item \textbf{\wanone{} I2V-14B} is a single 14B model.
-  \item \textbf{\wantwo{} I2V-A14B} uses two 14B experts, selected by noise level. The \emph{high-noise expert} runs
-  the first part of the schedule, where layout and motion are formed. The \emph{low-noise expert} finishes it, where
-  edges, texture and detail are formed. Only one expert runs per step, so the cost per step is that of a single 14B
-  model. Wan's official boundary between the experts is $\sigma=0.9$.
-\end{itemize}
-The split is by noise level. It is not a guaranteed separation of ``motion'' from ``appearance'', and I treat it as a
-useful tendency rather than a fact.
-
-\subsection{LoRA adaptation}
-LoRA~\cite{hu2022lora} freezes a pretrained weight matrix $W$ and learns a low-rank update:
-\begin{equation}
-  W' = W + s\,\tfrac{\alpha}{r}\,BA,
-\end{equation}
-\begin{itemize}
-  \item $B\in\mathbb{R}^{d\times r}$ and $A\in\mathbb{R}^{r\times k}$ are the learned low-rank factors;
-  \item $r$ is the rank and $\alpha$ a scaling constant;
-  \item $s$ is the \emph{strength} chosen at inference.
-\end{itemize}
-Adapters are small (hundreds of MB here) and can be stacked: two LoRAs on the same weights simply add their updates.
-In \wantwo{} each expert is a separate network, so a LoRA is trained for, and loaded into, one expert.
-
-\subsection{Step distillation}
-Sampling a 14B video model takes minutes per clip. Distilled samplers trained to match the full model in a few
-steps~\cite{yin2024dmd} cut this sharply. LightX2V~\cite{lightx2v} provides 4-step distillation LoRAs for both
-\wantwo{} experts, used at CFG~1. I use two render modes:
-\begin{itemize}
-  \item \textbf{Explore mode:} Lightx2v, 4 steps (2 high-noise + 2 low-noise), CFG~1, about 1\,min per clip on an A100.
-  \item \textbf{Final mode:} no Lightx2v, 20 steps (10 + 10), CFG~3.5, about 6\,min per clip.
-\end{itemize}
-Contrary to the original plan, explore mode became the main mode (\cref{sec:exp-modes}).
-
-\subsection{Related work}
-\paragraph{Animating drawings.} ToonCrafter~\cite{xing2024tooncrafter} generates cartoon inbetweens from two keyframes.
-Animated Drawings~\cite{smith2023animated} rigs a figure drawing and moves it with motion capture, warping the drawing
-as a 2D mesh. This project's original direction was keyframe inbetweening; it was set aside because my drawings are
-standalone poses, not sequences (\cref{sec:whyi2v}).
-
-\paragraph{Personalizing video models.} AnimateDiff~\cite{guo2024animatediff} adds motion modules to a personalized
-image model; here, a pretrained video model is personalized instead.
-
-\paragraph{Ink-like rendering of 3D scenes.} Non-photorealistic rendering produces ink-like images from geometry, with
-silhouette and crease lines~\cite{grabli2010freestyle} and hatching whose density follows tone and
-form~\cite{praun2001hatching}. I use these ideas to generate training data, not as the final renderer.
-
-\paragraph{Long videos.} Video textures~\cite{schodl2000videotextures} make endless video by jumping between frames
+\paragraph{Long video.} Video textures~\cite{schodl2000videotextures} make endless video by jumping between frames
 that match. Stable Video Infinity (SVI)~\cite{svi2025} trains adapters that let Wan continue a video segment by
-segment, conditioned on a fixed anchor image and the end of the previous segment. VACE~\cite{jiang2025vace} adds a
-context adapter to Wan for masked video generation and editing: given a video with some frames known and others
-masked, it fills in the masked ones; community workflows use it to join separately generated clips. All three inform
-the long takes in \cref{sec:longtakes}.
+segment from a fixed anchor image and the end of the previous segment. VACE~\cite{jiang2025vace,wanfunvace} adds a
+context adapter to Wan for masked video generation: given a video with some frames known and others masked, it fills
+in the masked ones. Community workflows use it to join clips; here it is the joining stage.
 
-\paragraph{Commercial systems.} Hosted image-to-video services such as Kling~\cite{kling} are not open and cannot be
-adapted; I use one as a reference point for what is available off the shelf (\cref{sec:compare}).
+\paragraph{Other related work.} Non-photorealistic rendering draws 3D scenes as ink, with silhouette and crease
+lines~\cite{grabli2010freestyle} and hatching that follows tone and form~\cite{praun2001hatching}; I use it to make
+training data. AnimateDiff~\cite{guo2024animatediff} adds motion to a personalized image model, whereas here a video
+model is personalized. Hosted services such as Kling~\cite{kling} cannot be adapted; I use one as a reference point.

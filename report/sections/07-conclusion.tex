@@ -1,0 +1,12 @@
+\section{Conclusion}
+\label{sec:conclusion}
+
+I set out to make a drawing of mine walk without end and without losing what makes it mine. The answer is a
+pipeline, not a single generation. Adapting only the detail expert of an open video model, with one adapter learned
+from my drawings and one from procedural ink animation, gives 5\,s clips that keep my line from seed to seed while
+keeping the base model's motion. Continuing such a clip drifts, and cutting between clips cannot work, because no two
+generations are closer than about 2.4 frame steps. Redrawing the frames around each join with VACE, then matching the
+paper and ink and adjusting the timing by hand, turns a pool of clips into a walk of any length or a seamless loop.
+\todo{One sentence on the comparison with base \wantwo{} and Kling.} The most promising next steps give the model what
+it has never seen: articulated motion in my own hand, through self-distillation or drawn sequences, and joins trained
+on it.

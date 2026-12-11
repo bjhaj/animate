@@ -1,0 +1,136 @@
+\section{Results}
+\label{sec:results}
+
+My viewing of labelled side-by-side videos is the primary evidence: the question is whether the result still looks
+like my drawing. Measurements support it (definitions in \cref{sec:metrics}).
+
+\subsection{Single clips}
+\label{sec:singleclips}
+
+\paragraph{Ours vs.\ base \wantwo{} vs.\ Kling.}
+\label{sec:compare}
+Three drawings (the walking beggar, \todo{the beggar with canes}, \todo{the woman with the bowl}) go through base
+\wantwo{} (explore mode, no adapters), the clip-24 recipe with the same seeds, and Kling~\cite{kling} (\todo{version,
+mode, date}) with the same input image and prompt, \todo{N} tries each (\cref{fig:compare}). In an earlier test on the
+beggar, Kling's motion was rigid, like a disjointed puppet, and it treated the lines as ink stains and texture rather
+than as contour. \todo{Per-drawing verdicts and a short measured table.}
+
+\begin{figure*}[t]
+  \centering
+  \figph{3.2cm}{3 drawings $\times$ 3 systems (base \wantwo{}, Kling, ours), each at 0.5, 2.5 and 4.5\,s, plus face and hatching crops.}
+  \caption{The same drawing, prompt and input image through three systems. \vid{comparison}}
+  \label{fig:compare}
+\end{figure*}
+
+\paragraph{The recipe holds across seeds.}
+\label{sec:seeds}
+Clip~24 and 8 more clips made with exactly the same settings, differing only in the seed (\cref{fig:seeds}), all ``really
+keep my art style''. Their ink cover and darkness match clip~24 closely (combined style difference 0.03--0.07, where 0
+is identical), and they move a little less (figure motion 4.9--5.5 against 6.7). So the recipe, not one lucky seed,
+keeps the style within a generation, and the pool of stage~2 can be grown on demand.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.68\linewidth]{seed_grid.jpg}
+  \caption{Nine generations with the clip-24 recipe, differing only in the seed, at 2.5\,s. These are the pool for the
+  beggar's walk. \vid{seed grid}}
+  \label{fig:seeds}
+\end{figure}
+
+\paragraph{What made the recipe.} Each finding changed the pipeline (details in \cref{app:diagnostics}):
+\begin{itemize}
+  \item \textbf{Low-noise placement keeps the motion.} Across strengths 0.1--1.5 and 100--3000 training steps, adapted
+  clips kept 86--103\% of the base model's figure motion; no setting froze the figure
+  (\cref{sec:exp-debug,sec:exp-strength}).
+  \item \textbf{Explore mode, not final mode.} With 20 steps and CFG~3.5 the figure ripples in place and the face
+  dissolves, with or without adapters; the 4-step sampler walks and keeps the face (\cref{sec:exp-modes}).
+  \item \textbf{The original photo as input} (\cref{sec:exp-input}).
+  \item \textbf{L on top of S}: cloth motion and hatching redrawn frame to frame; a ``huge'' improvement over S alone
+  (\cref{sec:exp-l}).
+  \item \textbf{Rejected}: synthetic line boil in S's data (jitter, lost cloth motion; \cref{sec:exp-boil}) and a
+  per-frame redraw filter (artifacts).
+\end{itemize}
+
+\subsection{Making it last}
+\label{sec:longtakes}
+
+The walk should be labored and continuous, stay at roughly the same place on the page, and keep looking like the
+drawing. Anything that reads as an event breaks it: a reset to the standing pose, a halt, lines that fade or turn
+generic, morphing, or the view drifting off the page. I tried both ways of building a long take from 5\,s
+generations: \emph{continuing} a clip, and \emph{joining} independent clips. All runs used the recipe's adapters and
+the walking prompt; the full list is in \cref{app:longtake-runs}.
+
+\paragraph{Continuing a clip}
+\label{sec:continuing}
+generates each segment from the end of the previous one (\cref{tab:continue}, \cref{fig:longtake-fails}). From a
+single frame, the line drifts towards smooth comic outlines by segments 3--6. From several frames, which the model was
+not trained for, the marks darken (darkness 90 $\rightarrow$ 130) and the gait speeds up. SVI's fixed anchor stops the
+drift and holds the drawing almost exactly, except where it is most ambiguous: the face and the feet. Its best take,
+opened with clip~24, lasts 14.5\,s, but the face loses its ambiguity in later segments. Every continuation starts each
+segment from generated frames, so its errors accumulate; this is the reason the pipeline joins clips instead.
+
+\begin{table}[t]
+  \centering
+  \caption{Continuing a clip (the beggar, 3--12 segments of 81 frames). Darkness: mean depth of the marks (clip~24: 89).}
+  \label{tab:continue}
+  \footnotesize
+  \begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}X}
+    \toprule
+    Method & Result \\
+    \midrule
+    Single frame & line drifts to comic outlines by segment 3--6 \\
+    Last 5 or 9 frames & darkness 90 $\rightarrow$ 130; gait speeds up \\
+    SVI~\cite{svi2025}, 4 steps & 42--60\% of clip~24's motion; pans off the sheet onto a desk \\
+    SVI, 6 steps, re-cropped input & no off-page drift; face and feet soften \\
+    \quad + opened with clip~24 & \textbf{best}: 14.5\,s, darkness 88--91; the face changes \\
+    \quad + dynamic anchor & no pool frame close after segment 2 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{longtake_fails.jpg}
+  \caption{How continuation fails, 4 moments per take: single-frame drifts to comic outlines; multi-frame darkens; early
+  SVI pans onto a desk; in the best SVI take (A9) the face changes across segments. \vid{long takes}}
+  \label{fig:longtake-fails}
+\end{figure}
+
+\paragraph{Joining clips}
+\label{sec:joining}
+keeps the 9 pool clips, which already look right, and works only at the joins (\cref{tab:join}). Interpolating between
+the two clips (dissolves, optical-flow morphs, inserted in-betweens) spreads the jump over a few frames without hiding
+it. \wantwo{}'s first-last-frame mode cannot land on an end frame: it was trained to start from an image, not to arrive
+at one, and its bridges thinned the lines or ignored the end frames. VACE, trained for masked in-filling, is the first
+method that works. Our adapters load into it without a mismatch, but change its output only slightly: VACE takes its
+style from the context frames, which already carry it.
+
+\begin{table}[t]
+  \centering
+  \caption{Joining the 9 clips (8 joins). Largest step per join, in normal frame steps.}
+  \label{tab:join}
+  \footnotesize
+  \begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{2.9cm}>{\raggedright\arraybackslash}X}
+    \toprule
+    Join & Result \\
+    \midrule
+    Cut at best match & 2.54--3.08; visible jump \\
+    Dissolve, flow morph, in-betweens & same jump over 3--4 frames; ``jarring'' \\
+    Wan first-last-frame bridge & end frames ignored (3.4--5.7 off); thinner or darker \\
+    VACE, 17 regenerated & 1.60--1.82; face detail 0.72--0.82 \\
+    \textbf{VACE, 25 regenerated} & \textbf{1.61--1.89; face detail 0.80--0.95} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\paragraph{A floor between independent generations.}
+\label{sec:floor}
+Across all 72 ordered pairs of the 9 clips, the best cut is 2.88 normal steps on median and 2.45 at best; searching
+most of each clip lowers this only to 2.36. Independent generations differ in pose \emph{and} in every hatch mark, so
+VACE must morph one drawing into another. Redrawing more frames makes the morph gentler, not invisible: with 25
+regenerated frames instead of 17, the largest steps stay about the same, but the face keeps much more of its detail
+(\cref{tab:join}).
+
+\paragraph{Finishing.} Matching the paper and ink removed the flicker at the joins. Steadying reduced the largest
+one-second sideways movement from 27 to 18\,px. A closing join from the last clip into the first gives a loop with no
+visible seam (largest step 1.64 with 25 regenerated frames).

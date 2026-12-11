@@ -1,58 +1,98 @@
 \section{Introduction}
 \label{sec:intro}
 
-I draw figures in black ink: hunched old men, beggars, bodies under heavy cloth. The marks are scratchy and dense,
-and a single dark passage often does several jobs at once. It can be a shadow, a fold, the underside of a form, a
-contour and an expressive accent. This project asks whether such drawings can be animated without losing what makes
-them mine. The goal is to draw a single pose, write a sentence describing the motion, and get a clip that looks as if
-I had drawn every frame.
+I draw figures in black ink: hunched old men, beggars, bodies under heavy cloth. The marks are scratchy and dense, and a
+single dark passage often does several jobs at once: shadow, fold, contour and accent. One drawing, of a beggar with
+a cane and a bowl, suggested a piece: the beggar walking forward and never arriving, with labored, continuous motion,
+no destination and no cut. I call it \emph{endless motion without resolution}. The question of this project is
+whether a video model can produce that piece from the drawing alone, so that every frame still looks drawn by me.
 
-\begin{figure}[t]
-  \centering
-  \includegraphics[width=\linewidth]{teaser.jpg}
-  \caption{One drawing and one sentence in; a clip that keeps the drawing's marks out (clip 24, made with the recipe of \cref{sec:composition}). \vid{clip 24}}
-  \label{fig:teaser}
-\end{figure}
-
-\paragraph{Why this is hard.} Recent image-to-video (I2V) models animate a still image from a text prompt, but used as
-they are, they fail on drawings like mine in four ways:
+\paragraph{Why it is hard.} Two things stand in the way.
 \begin{itemize}
-  \item \textbf{Style drift.} As a clip goes on, the figure is redrawn in a generic line-art idiom: line weight,
-  hatching and faces drift away from the original.
-  \item \textbf{Motion becomes a camera move.} On sparse ink drawings, a prompt to walk can become a slow pan
-  (\cref{app:wan21}).
-  \item \textbf{Marks treated as texture.} When the figure does move, dark marks travel with the surface like ink
-  stains on fabric, instead of being redrawn as contour and form. Commercial systems show this clearly
-  (\cref{sec:compare}).
-  \item \textbf{Clips are short.} One generation lasts about 5\,s. Extending it, by continuing or joining clips,
-  brings its own failures (\cref{sec:longtakes}).
+  \item \textbf{The line.} Image-to-video (I2V) models animate a still image from a text prompt, but used as they
+  are, they redraw a figure in a generic line-art idiom as a clip goes on, or move dark marks with the surface like
+  stains on fabric instead of redrawing them as contour and form. A commercial system shows the second failure
+  clearly (\cref{sec:compare}).
+  \item \textbf{Time.} One generation lasts about 5\,s. Continuing a clip segment by segment accumulates errors
+  until the drawing drifts. Joining separately generated clips exposes a jump at every join, because no two
+  generations are close enough to cut between (\cref{sec:floor}).
 \end{itemize}
 
-\paragraph{Approach.} I adapt an open-weight model, \wantwo{} I2V-A14B~\cite{wan2025}, with low-rank adapters
-(LoRA)~\cite{hu2022lora}. \wantwo{} splits generation between a high-noise expert, which lays out composition and
-motion, and a low-noise expert, which renders detail. I train adapters only for the low-noise expert, so they change
-how the image is drawn without retraining what moves. Two adapters are combined:
-\begin{itemize}
-  \item a \emph{style adapter} (S), trained on short synthetic motion clips made from 55 of my drawings;
-  \item a \emph{structural adapter} (L), trained on procedurally rendered ink animations of a clothed 3D figure, whose
-  shadows, folds and hatching are recomputed from the geometry in every frame.
-\end{itemize}
+\paragraph{The pipeline.} \Cref{fig:overview} shows the answer this report develops. It treats the problem as
+three stages:
+\begin{enumerate}
+  \item \textbf{Generate} 5\,s clips that keep my line, with \wantwo{} I2V-A14B~\cite{wan2025} and two
+  adapters~\cite{hu2022lora} trained only for its low-noise (detail) expert (\cref{sec:stage-generate});
+  \item \textbf{Pool} many such clips of the same drawing, with different seeds, and choose where to cut each and
+  in what order to play them (\cref{sec:stage-pool});
+  \item \textbf{Join} them with a model trained for masked video in-filling (VACE~\cite{jiang2025vace}), which
+  redraws the frames around each join, then match the paper and ink to the real frames and adjust the timing
+  (\cref{sec:stage-join}).
+\end{enumerate}
+Because every new clip can be joined to the previous one, and the last back to the first, the walk can be made as long
+as desired, or closed into a seamless loop.
 
 \paragraph{Contributions.}
 \begin{itemize}
-  \item \textbf{A pipeline} on ASU's Sol supercomputer: from a photographed drawing and a prompt to a finished clip,
-  with data preparation, adapter training, scripted ComfyUI inference, and tools for controlled comparisons and long
-  takes.
-  \item \textbf{Single clips that keep the artist's line.} Compared with base \wantwo{} and a commercial system
-  (Kling) on three drawings, and consistently across seeds (\cref{sec:singleclips}).
-  \item \textbf{Evidence for the low-noise placement.} It keeps 86--103\% of the base model's figure motion across
-  adapter strengths and training lengths, where a full-range \wanone{} LoRA kept about 28\%.
-  \item \textbf{A study of long takes.} Continuing a clip (single-frame, multi-frame, SVI) versus joining
-  independently generated clips (cuts, first-last-frame bridges, VACE). A measured floor explains why joins morph:
-  independent generations are never closer than about 2.4 normal frame steps (\cref{sec:longtakes}).
-  \item \textbf{Finished pieces}, including a seamless loop of the walking beggar (\cref{sec:pieces}).
+  \item \textbf{A pipeline for endless motion from one drawing}: generation, joining and finishing, scripted end to
+  end on ASU's Sol supercomputer.
+  \item \textbf{A clip generator that keeps the artist's line}: adapters on the low-noise expert only, one learned
+  from my drawings and one from procedural ink animation. They keep 86--103\% of the base model's motion, and the
+  style holds across seeds.
+  \item \textbf{A study of long takes}: continuation (single-frame, multi-frame, Stable Video
+  Infinity~\cite{svi2025}) against joining (cuts, morphs, first-last-frame bridges, VACE), with a measured floor that
+  explains why joins between independent clips must morph.
+  \item \textbf{The finished piece}: a 30\,s walk and a seamless loop of the beggar (\cref{sec:piece}).
 \end{itemize}
 
-\paragraph{History.} The project began as keyframe inbetweening, became image-to-video when it was clear my drawings
-are standalone poses (Nov~17), moved from \wanone{} to \wantwo{} after \wanone{} turned walks into camera moves
-(Nov~28), added the structural adapter in December, and ended with the long-take study.
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{teaser.jpg}
+  \caption{One drawing and one sentence of motion in; a clip that keeps the drawing's marks out (frames of clip~24,
+  made with the recipe of \cref{sec:recipe}). \vid{clip 24}}
+  \label{fig:teaser}
+\end{figure*}
+
+\begin{figure*}[t]
+  \centering
+  \resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[node distance=5mm and 6mm, every node/.style={font=\small, align=center},
+    box/.style={draw, rounded corners, minimum height=12mm, inner sep=3pt, fill=white},
+    stage/.style={draw=gray!60, dashed, rounded corners, inner sep=6pt},
+    ad/.style={draw, rounded corners, fill=red!8, inner sep=2pt, font=\footnotesize},
+    lab/.style={font=\footnotesize\bfseries, text=gray!70!black},
+    >=latex]
+  % inputs
+  \node[box, minimum width=17mm] (in) {drawing\\(photo)\\[1pt]+ motion\\prompt};
+  % stage 1
+  \node[box, right=9mm of in, minimum width=24mm] (hi) {high-noise expert\\\footnotesize pretrained:\\\footnotesize layout, motion};
+  \node[box, right=of hi, minimum width=24mm] (lo) {low-noise expert\\\footnotesize lines, hatching,\\\footnotesize faces};
+  \node[ad, above=2mm of lo, xshift=-6mm] (s) {S: my drawings};
+  \node[ad, right=1mm of s] (l) {L: ink renders};
+  \node[stage, fit=(hi)(lo)(s)(l)] (g1) {};
+  \node[lab, above=0mm of g1.north west, anchor=south west] {1\quad Generate};
+  % stage 2
+  \node[box, right=15mm of lo, minimum width=22mm] (pool) {pool of $N$ clips\\\footnotesize same drawing,\\\footnotesize different seeds};
+  \node[box, right=of pool, minimum width=22mm] (order) {cut points\\+ order\\\footnotesize (join search)};
+  \node[stage, fit=(pool)(order)] (g2) {};
+  \node[lab, above=0mm of g2.north east, anchor=south east] {2\quad Pool};
+  % stage 3
+  \node[box, below=16mm of order, minimum width=30mm] (vace) {VACE join\\\footnotesize 8 kept | 25 redrawn | 8 kept\\\footnotesize best of 2 seeds};
+  \node[box, left=of vace, minimum width=26mm] (norm) {paper + ink\\matched to\\real frames};
+  \node[box, left=of norm, minimum width=24mm] (time) {timing\\\footnotesize steadying, hand\\\footnotesize retiming (optional)};
+  \node[stage, fit=(vace)(norm)(time)] (g3) {};
+  \node[lab, above=0mm of g3.north east, anchor=south east] {3\quad Join};
+  % output
+  \node[box, left=11mm of time, minimum width=26mm, fill=gray!8] (out) {take of any length\\or seamless loop};
+  \draw[->] (in) -- (hi); \draw[->] (hi) -- (lo); \draw[->] (lo) -- (pool); \draw[->] (pool) -- (order);
+  \draw[->] (order) -- (vace); \draw[->] (vace) -- (norm); \draw[->] (norm) -- (time); \draw[->] (time) -- (out);
+  \draw[->] (s) -- (lo); \draw[->, dashed] (out.north) -- (out.north |- g1.south) node[midway, left, font=\footnotesize, align=right] {more clips\\$\rightarrow$ longer walk};
+\end{tikzpicture}}
+  \caption{The pipeline. \textbf{1}~Adapters on \wantwo{}'s low-noise expert only (S from my drawings, L from
+  procedural ink animation) give 5\,s clips that keep my line, while the pretrained high-noise expert keeps the motion.
+  \textbf{2}~Many seeds of the same drawing form a pool; a join search picks where to cut each clip and an order.
+  \textbf{3}~VACE redraws the frames around each join from 8 real frames on each side; the paper and ink are matched
+  to the real frames and the timing can be adjusted. Generating more clips makes the walk longer; joining the last clip
+  back to the first closes it into a loop.}
+  \label{fig:overview}
+\end{figure*}
