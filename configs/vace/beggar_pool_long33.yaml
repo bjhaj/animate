@@ -1,0 +1,21 @@
+# VACE run 4b (Dec 10): the longest joins: 33 generated frames per join (10 real frames regenerated on each side of the
+# cut + 13 new), window 8 + 33 + 8 = 49. Compare with run 4 (beggar_pool_long.yaml, 25 generated) and the first take
+# (17 generated). More new frames = a gentler redraw but more invented walking (~0.8 s per join; the take grows
+# ~6.5 s). Fits the shortest clip (seed 24: 2 * replace + context - 1 <= 27; new frames use no clip frames).
+#   sbatch slurm/vace.sbatch --spec configs/vace/beggar_pool_long33.yaml
+name: vace_pool_take_long33
+plan: configs/takes/beggar_pool.yaml
+joins: all
+loop: {out: 59, in: 30}
+windows:
+  - {context: 8, replace: 10, new: 13}
+experiments:
+  - {id: E0}
+seeds: [1, 2]
+assemble: {window: 0, experiment: E0}
+prompt: >-
+  A continuous hand-drawn black ink animation of a hunched elderly beggar walking slowly with a wooden walking stick
+  and a bowl. Natural, uninterrupted forward walking motion. Preserve the character's anatomy, facial features,
+  clothing folds, dense scratchy cross-hatching, irregular pen strokes, heavy black shadows and fine linework.
+  Consistent paper background and ink density. Static camera. The motion continues naturally from the preceding
+  frames into the following frames.

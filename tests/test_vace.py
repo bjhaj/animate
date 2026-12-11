@@ -168,3 +168,20 @@ def test_vace_loop_reuses_joins_and_closes_the_cycle(root, tmp_path):
     assert probe(o / "take_loop_x3.mp4")["frames"] == 3 * 69
     assert probe(o / "take.mp4")["frames"] == 28 + 5 + 17 + 5 + 29     # the linear take is unchanged
     assert json.loads((o / "take.json").read_text())["loop_frames"] == 69
+
+
+def test_vace_window_must_fit_between_joins(tmp_path):
+    import pytest
+    import yaml
+
+    from animate.infer import vace_join
+    plan = {"name": "p", "sources": {"c0": "x", "c1": "y", "c2": "z"}, "order": ["c0", "c1", "c2"],
+            "clips": {"c0": {"in": 1, "out": 30}, "c1": {"in": 10, "out": 30}, "c2": {"in": 10, "out": 40}},
+            "prompts": ["walks on"]}
+    (tmp_path / "plan.yaml").write_text(yaml.safe_dump(plan))
+    spec = {"name": "t", "plan": str(tmp_path / "plan.yaml"), "joins": "all", "experiments": [{"id": "E0"}],
+            "windows": [{"context": 8, "replace": 8, "new": 1}]}       # c1 spans 20 frames; needs 2*8+8-1 = 23
+    (tmp_path / "s.yaml").write_text(yaml.safe_dump(spec))
+    with pytest.raises(ValueError, match="clip c1"):
+        vace_join.run(vace_join.argparse.Namespace(spec=str(tmp_path / "s.yaml"), config="configs/infer_wan22.yaml",
+                                                   dry_run=True, assemble_only=False, server=None))

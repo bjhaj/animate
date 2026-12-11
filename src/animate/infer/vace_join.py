@@ -162,6 +162,15 @@ def run(args: argparse.Namespace) -> dict:
         if spec["joins"] != "all":
             raise ValueError("loop needs joins: all")
         joinlist.append((len(pairs) + 1, order[-1], order[0], int(loop["out"]), int(loop["in"])))
+    # A clip between two joins must keep its context frames outside the frames the OTHER join regenerates, or VACE
+    # would be conditioned on frames that don't appear in the take: out - in >= 2*replace + context - 1.
+    for w in spec["windows"]:
+        r_, c_ = int(w["replace"]), int(w["context"])
+        for _k, a, _b, a_out, _bi in joinlist:
+            b_in = next((bi for _k2, _a2, b2, _ao2, bi in joinlist if b2 == a), None)
+            if b_in is not None and a_out - b_in < 2 * r_ + c_ - 1:
+                raise ValueError(f"window {w}: clip {a} has frames {b_in}-{a_out} between its joins; needs at least "
+                                 f"{2 * r_ + c_ - 1} so the two joins' context and regenerated frames don't overlap")
     jobs = []
     for k, a, b, a_out, b_in in joinlist:
         for wi, w in enumerate(spec["windows"]):
