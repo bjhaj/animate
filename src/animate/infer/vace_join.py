@@ -20,7 +20,9 @@ Every join is conditioned on the original clips only (no recursion).
 
 Spec YAML: name, plan (take YAML), joins ("all" or [[A, B], ...] consecutive in the plan), windows
 [{context, replace, new}], experiments [{id, S, L, reference, lightx2v, steps, cfg, shift}], seeds, prompt,
-assemble: {window: i, experiment: id} (optional: build take.mp4 from the best seed per join).
+assemble: {window: i, experiment: id} (optional: build take.mp4 from the best seed per join),
+loop: {out: i, in: j} (optional, with joins: all: a closing join from the last clip's frame i back into the first
+clip's frame j, entered mid-stride; writes take_loop.mp4 (one cycle) and take_loop_x3.mp4 too).
 Outputs, outputs/vace/<name>/: frames/ (sources), <job>/ (frames, clip.mp4, job.json), transitions/ (per job:
 transition.mp4, _slow.mp4, contact.png), compare_join<k>.mp4 (all jobs of a join side by side), metrics.json,
 take.mp4 / joins.mp4 (if assemble).
@@ -151,9 +153,15 @@ def run(args: argparse.Namespace) -> dict:
     loras = {"S": plan.get("lora"), "L": plan.get("lora2")}
     prompt = spec.get("prompt") or plan["prompts"][0]
 
+    joinlist = [(k, a, b, int(plan["clips"][a]["out"]), int(plan["clips"][b]["in"])) for k, (a, b) in enumerate(pairs, 1)]
+    loop = spec.get("loop")
+    if loop:
+        # closing join: the last clip back into the first, entered mid-stride (never the drawing's standing pose)
+        if spec["joins"] != "all":
+            raise ValueError("loop needs joins: all")
+        joinlist.append((len(pairs) + 1, order[-1], order[0], int(loop["out"]), int(loop["in"])))
     jobs = []
-    for k, (a, b) in enumerate(pairs, 1):
-        a_out, b_in = int(plan["clips"][a]["out"]), int(plan["clips"][b]["in"])
+    for k, a, b, a_out, b_in in joinlist:
         for wi, w in enumerate(spec["windows"]):
             ka, gap, kb = window_items(a_out, b_in, w)
             for e in spec["experiments"]:
@@ -172,7 +180,7 @@ def run(args: argparse.Namespace) -> dict:
     for j in jobs[:3]:
         log.info("%s: keep A%s..%s, generate %d, keep B%s..%s (length %d)", j["id"], j["a_idx"][0], j["a_idx"][-1],
                  j["gap"], j["b_idx"][0], j["b_idx"][-1], len(j["a_idx"]) + j["gap"] + len(j["b_idx"]))
-    log.info("%s: %d joins, %d jobs", name, len(pairs), len(jobs))
+    log.info("%s: %d joins%s, %d jobs", name, len(joinlist), " (loop)" if loop else "", len(jobs))
     if args.dry_run:
         return {"jobs": jobs}
 
@@ -273,39 +281,66 @@ def run(args: argparse.Namespace) -> dict:
     if asm and spec["joins"] == "all":
         wi, ex = int(asm["window"]), asm["experiment"]
         best = {}
-        for k in range(1, len(pairs) + 1):
+        for k in range(1, len(joinlist) + 1):
             cand = [r for r in results if r["join"] == k and r["window"] == wi and r["exp"] == ex]
             if not cand:
                 raise SystemExit(f"assemble: join {k} has no finished job for window {wi} / {ex}")
             best[k] = min(cand, key=lambda r: r["score"])
         wdef = spec["windows"][wi]
         r_ = int(wdef["replace"])
-        seq, lab, marks = [], [], []
-        for p, c in enumerate(order):
-            cin = int(plan["clips"][c]["in"]) + (r_ if p > 0 else 0)
-            cout = int(plan["clips"][c]["out"]) - (r_ if p < len(order) - 1 else 0)
-            if cin > cout:
-                raise SystemExit(f"assemble: clip {c} too short for replace={r_}")
-            if p > 0:
-                b = best[p]
-                j = next(x for x in jobs if x["id"] == b["id"])
-                cn = len(j["a_idx"])
-                gen = sorted((out_root / j["id"] / "frames").glob("*.png"))[cn:cn + j["gap"]]
+        gap_len = 2 * r_ + int(wdef["new"])
+
+        def gen_of(k: int) -> list[Path]:
+            j = next(x for x in jobs if x["id"] == best[k]["id"])
+            cn = len(j["a_idx"])
+            return sorted((out_root / j["id"] / "frames").glob("*.png"))[cn:cn + j["gap"]]
+
+        def build(as_loop: bool) -> tuple[list, list, list]:
+            seq, lab, marks = [], [], []
+            for p, c in enumerate(order):
+                cin = int(plan["clips"][c]["in"]) + (r_ if p > 0 else 0)
+                cout = int(plan["clips"][c]["out"]) - (r_ if p < len(order) - 1 else 0)
+                if as_loop and p == 0:
+                    cin = int(loop["in"]) + r_
+                if as_loop and p == len(order) - 1:
+                    cout = int(loop["out"]) - r_
+                if cin > cout:
+                    raise SystemExit(f"assemble: clip {c} too short for replace={r_}")
+                if p > 0:
+                    gen = gen_of(p)
+                    marks.append(len(seq))
+                    seq += [("f", g) for g in gen]
+                    lab += [f"join {p}: VACE"] * len(gen)
+                seq += [("f", f) for f in files[c][cin:cout + 1]]
+                lab += [c] * (cout - cin + 1)
+            if as_loop:                          # the closing join, then the cycle starts again
+                gen = gen_of(len(joinlist))
                 marks.append(len(seq))
                 seq += [("f", g) for g in gen]
-                lab += [f"join {p}: VACE"] * len(gen)
-            seq += [("f", f) for f in files[c][cin:cout + 1]]
-            lab += [c] * (cout - cin + 1)
+                lab += [f"join {len(joinlist)} (loop): VACE"] * len(gen)
+            return seq, lab, marks
+
+        def joins_video(seq: list, lab: list, marks: list, path: Path) -> None:
+            jent, jlab = [], []
+            for mk in marks:
+                for i in range(mk - 24, mk + gap_len + 24):
+                    jent.append(seq[i % len(seq)])
+                    jlab.append(lab[i % len(seq)])
+            write_video(path, _Seq(jent, jlab), fps=16, crf=16)
+
+        seq, lab, marks = build(False)
         write_video(out_root / "take.mp4", _Seq(seq), fps=16, crf=14)
-        jent, jlab = [], []
-        for mk in marks:
-            for i in range(max(0, mk - 24), min(len(seq), mk + int(wdef["replace"]) * 2 + int(wdef["new"]) + 24)):
-                jent.append(seq[i])
-                jlab.append(lab[i])
-        write_video(out_root / "joins.mp4", _Seq(jent, jlab), fps=16, crf=16)
-        (out_root / "take.json").write_text(json.dumps({"window": wdef, "experiment": ex, "frames": len(seq),
-                                                        "joins": {k: v["id"] for k, v in best.items()}}, indent=2))
+        joins_video(seq, lab, marks, out_root / "joins.mp4")
+        info = {"window": wdef, "experiment": ex, "frames": len(seq), "joins": {k: v["id"] for k, v in best.items()}}
         log.info("take: %d frames = %.1f s -> %s", len(seq), len(seq) / 16, out_root / "take.mp4")
+        if loop:
+            lseq, llab, lmarks = build(True)
+            write_video(out_root / "take_loop.mp4", _Seq(lseq), fps=16, crf=14)
+            write_video(out_root / "take_loop_x3.mp4", _Seq(lseq * 3), fps=16, crf=16)
+            joins_video(lseq, llab, lmarks, out_root / "joins_loop.mp4")
+            info["loop_frames"] = len(lseq)
+            log.info("loop: %d frames = %.1f s per cycle -> %s", len(lseq), len(lseq) / 16, out_root / "take_loop.mp4")
+        (out_root / "take.json").write_text(json.dumps(info, indent=2))
     return {"results": results}
 
 

@@ -124,3 +124,47 @@ def test_vace_join_through_mock(root, tmp_path):
     with MockComfy() as mc2:                                         # resumable
         vace_join.run(vace_join.argparse.Namespace(**{**vars(ns), "server": mc2.url}))
         assert len(mc2.prompts) == 0
+
+
+def test_vace_loop_reuses_joins_and_closes_the_cycle(root, tmp_path):
+    import numpy as np
+    import yaml
+    from mock_comfy import MockComfy
+
+    from animate.common.video import probe, write_video
+    from animate.infer import vace_join
+    srcs = {}
+    for c in range(3):
+        fr = [np.full((832, 480, 3), 235, np.uint8) for _ in range(41)]
+        for i, f in enumerate(fr):
+            f[300:500, 80 + 3 * i + 7 * c:84 + 3 * i + 7 * c] = 20
+        srcs[f"c{c}"] = str(tmp_path / f"c{c}.mp4")
+        write_video(srcs[f"c{c}"], fr, fps=16)
+    plan = {"name": "p", "sources": srcs, "order": ["c0", "c1", "c2"],
+            "clips": {"c0": {"in": 1, "out": 30}, "c1": {"in": 10, "out": 30}, "c2": {"in": 10, "out": 40}},
+            "prompts": ["walks on"]}
+    (tmp_path / "plan.yaml").write_text(yaml.safe_dump(plan))
+    base = {"name": "t_loop_take", "plan": str(tmp_path / "plan.yaml"), "joins": "all",
+            "windows": [{"context": 4, "replace": 2, "new": 1}], "experiments": [{"id": "E0"}], "seeds": [1],
+            "assemble": {"window": 0, "experiment": "E0"}}
+    (tmp_path / "linear.yaml").write_text(yaml.safe_dump(base))
+    (tmp_path / "loop.yaml").write_text(yaml.safe_dump({**base, "loop": {"out": 35, "in": 12}}))
+
+    def run(spec, url):
+        return vace_join.run(vace_join.argparse.Namespace(spec=str(tmp_path / spec), config="configs/infer_wan22.yaml",
+                                                          dry_run=False, assemble_only=False, server=url))
+    with MockComfy() as mc:
+        run("linear.yaml", mc.url)
+        assert len(mc.prompts) == 2                                   # the 2 joins
+    with MockComfy() as mc:
+        run("loop.yaml", mc.url)
+        assert len(mc.prompts) == 1                                   # only the closing join renders
+        g = next(iter(mc.prompts.values()))
+        loads = sorted(n["inputs"]["image"] for n in g.values() if n["class_type"] == "LoadImage")
+        assert len(loads) == 8                                        # 4 context frames from each side
+    o = root / "outputs" / "vace" / "t_loop_take"
+    # one cycle: c0[14..28] + 5 + c1[12..28] + 5 + c2[12..33] + 5 (closing join)
+    assert probe(o / "take_loop.mp4")["frames"] == 15 + 5 + 17 + 5 + 22 + 5
+    assert probe(o / "take_loop_x3.mp4")["frames"] == 3 * 69
+    assert probe(o / "take.mp4")["frames"] == 28 + 5 + 17 + 5 + 29     # the linear take is unchanged
+    assert json.loads((o / "take.json").read_text())["loop_frames"] == 69
