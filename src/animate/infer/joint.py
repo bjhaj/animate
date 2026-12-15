@@ -187,10 +187,30 @@ def analyse(frames_dir: Path, closed_loop: bool, stride: int | None) -> dict:
                                     for k in ("ink", "dark", "face_detail")}
     if closed_loop:
         out["loop_seam_step"] = round(float(np.abs(small[0] - small[-1]).mean()) / max(typ, 1e-6), 2)
+    # morph measures that agreed with the artist's ratings (evaluation/morph.py), normalized by this video's median:
+    # the VACE joins scored about 2-3x their real clips here (p90 residual, mean head speed)
+    from animate.evaluation import morph
+    gray = [cv2.resize(cv2.cvtColor(cv2.imread(str(f)), cv2.COLOR_BGR2GRAY), morph.SIZE, interpolation=cv2.INTER_AREA)
+            for f in files]
+    res = morph.residuals(gray)
+    res = res / max(float(np.median(res)), 1e-6)
+    head = morph.head_speeds(gray)
+    head = head / max(float(np.nanmedian(head)), 1e-6)
+    out["morph_p90"] = round(float(np.percentile(res, 90)), 2)
+    out["morph_max"] = round(float(res.max()), 2)
+    out["head_speed_p99"] = round(float(np.nanpercentile(head, 99)), 2)
+    out["morph_worst_seconds"] = sorted({round(float(i) / FPS, 1) for i in np.argsort(-res)[:5]})
     if stride:                                     # seams at window boundaries would show as periodic step peaks
         b = [i for i in range(stride, len(steps), stride)]
+        near = sorted({j for i in b for j in range(i - 4, i + 4) if 0 <= j < len(steps)})
+        far = [j for j in range(len(steps)) if j not in set(near)]
         out["steps_at_window_boundaries"] = round(float(np.mean([steps[i - 1] for i in b])), 2) if b else None
         out["steps_elsewhere"] = round(float(np.mean([s for i, s in enumerate(steps) if (i + 1) % stride])), 2)
+        if near and far:                           # +-4 frames: fusion can smear a seam over a few frames
+            out["morph_near_boundaries"] = round(float(res[near].mean()), 2)
+            out["morph_elsewhere"] = round(float(res[far].mean()), 2)
+            out["head_speed_near_boundaries"] = round(float(np.nanmean(head[near])), 2)
+            out["head_speed_elsewhere"] = round(float(np.nanmean(head[far])), 2)
     return out
 
 

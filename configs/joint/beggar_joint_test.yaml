@@ -2,6 +2,7 @@
 # independent 5 s clips joined by VACE (which morph at every join). Same recipe as clip 24: the original photo,
 # explore mode (Lightx2v 4 steps, cfg 1), S1000 x0.25 + L750 x1.0 on the low-noise expert, the artist's prompt.
 # Questions: does it stay the same man for 20-40 s? Do the window boundaries show? Is the closed loop seamless?
+# Does anchoring every window to the drawing keep the face?
 #   sbatch slurm/joint.sbatch --spec configs/joint/beggar_joint_test.yaml --probe    (first: which nodes exist)
 #   sbatch slurm/joint.sbatch --spec configs/joint/beggar_joint_test.yaml
 # Context settings below assume ComfyUI's WanContextWindowsManual (lengths in pixel frames). The runner checks every
@@ -21,7 +22,10 @@ decode:                     # tiled decode: long videos don't fit in one VAE pas
   temporal_overlap: 8
 variants:
   - {id: straight_20s, frames: 321}                                 # 20 s, a single take
-  - {id: loop_20s, frames: 321, context: {closed_loop: true}}       # 20 s, last window wraps onto the first
+  # 20 s, the last window wraps onto the first. closed_loop only works with a looped schedule (probe, Dec 15)
+  - {id: loop_20s, frames: 321, context: {context_schedule: looped_uniform, closed_loop: true}}
+  # 20 s, every window also sees the drawing's frame ("may help retain initial reference"): does the face hold?
+  - {id: anchored_20s, frames: 321, context: {retain_first_frame: true}}
   - {id: straight_40s, frames: 641}                                 # 40 s: where does identity start to wander?
 prompt: >-
   baazink style, black ink drawing on white paper. A hunched old beggar shuffles slowly toward the left of the

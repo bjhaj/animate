@@ -63,11 +63,11 @@ def test_build_inserts_context_windows_on_both_experts_and_tiles_the_decoder():
 
 def test_spec_loads_and_dry_run_lists_variants(tmp_path):
     spec = joint.load_spec("configs/joint/beggar_joint_test.yaml")
-    assert [v["frames"] for v in spec["variants"]] == [321, 321, 641]
+    assert [v["frames"] for v in spec["variants"]] == [321, 321, 321, 641]
     bad = tmp_path / "bad.yaml"
     bad.write_text("name: x\nimage: a\nprompt: p\nwidth: 480\nheight: 832\nvariants: [{id: v, frames: 100}]\n")
     with pytest.raises(ValueError, match="4n\\+1"):
         joint.load_spec(bad)
     args = argparse.Namespace(spec="configs/joint/beggar_joint_test.yaml", config="configs/infer_wan22.yaml",
                               server=None, probe=False, dry_run=True)
-    assert len(joint.run(args)["variants"]) == 3
+    assert len(joint.run(args)["variants"]) == 4

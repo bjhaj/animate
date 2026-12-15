@@ -5,7 +5,7 @@
 #SBATCH -G a100:1
 #SBATCH -c 8
 #SBATCH --mem=96G
-#SBATCH -t 0-02:00
+#SBATCH -t 0-04:00
 #SBATCH -o slurm/logs/%x-%j.out
 # Joint generation: one long video in overlapping context windows; see src/animate/infer/joint.py.
 #   sbatch slurm/joint.sbatch --spec configs/joint/beggar_joint_test.yaml [--probe]

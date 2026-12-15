@@ -3,6 +3,44 @@
 One entry per experiment: question, setup, job IDs, where the outputs are, the artist's assessment, decision.
 (Sprint plan §0.1 item 6.) Newest first.
 
+## 2026-12-15 · A morph measure checked against the artist's eye
+
+**Question.** The join scores rated the 33-generated take as good as 25 although the artist sees it morph more. Is
+there a measure that agrees with the eye, so seeds can be screened without watching each one?
+
+**Setup.** Blind pairwise rating page (claude.ai artifact, `~/applied_project/morph_rating/`): 57 VACE joins from the
+17/25/33-generated runs, each as 1.5 s real + join + 1.5 s real, normalized, unlabelled, shown in random order and
+side, with "left / right morphs worse / about the same" and a note. 60 pairs: 27 window, 27 seed, 2 re-cut, 4 repeats
+with sides swapped. Measures scored on the same clips (`~/applied_project/adhoc_tools/score_measures_vs_ratings.py`).
+
+**Ratings.** 25 "same", 35 decided. Repeats: no reversals; 2 of 4 identical, the other 2 went "same" -> a pick.
+Window tallies (worse/worse/same): 17 vs 25: 4/1/4; 17 vs 33: 3/2/4; 25 vs 33: 3/4/2. Notes: the giveaway is the
+face or pose *snapping* (moving too fast, jumping between poses), the face going liquid or re-hatched, hair texture
+changing, the body shrinking: "the rapidity is what gives transitions away".
+
+**Agreement** (32 decided pairs, repeats left out; share where the measure ranks the artist's "worse" clip higher):
+
+| measure | agrees | p (one-sided) |
+|---|---|---|
+| blurred flow residual on ink, p90 over the join / real median | 72% | 0.01 |
+| head speed, mean over the join / real median | 72% | 0.01 |
+| blurred flow residual, mean | 69% | 0.03 |
+| DINOv2 face identity vs the real ends | 66% | 0.06 |
+| VACE join score (what joins and seeds were picked by) | 45% | chance |
+| VACE max step | 53% | chance |
+
+12 measures were tried on one small set: 72% is optimistic, and head speed was added after reading the notes. As a
+check on the finished take (B7), the five worst-morph moments the residual finds all sit inside VACE joins (1, 2, 3,
+5).
+
+**Conclusions.** The join score used so far does not see what the artist sees; seed picks made by it were in effect
+random with respect to morphing. Blurred flow residual and head speed are usable screens (`evaluation/morph.py`:
+`residuals`, `head_speeds`), not judges: they agree with the eye about 3 times in 4. The joint test reports them,
+normalized by the video's own median, overall and near window boundaries.
+
+**Joint config fixed after the probe.** `closed_loop` needs `context_schedule: looped_uniform`; added an
+`anchored_20s` variant with `retain_first_frame: true` (every window sees the drawing's frame).
+
 ## 2026-12-14 · Joint generation test (queued)
 
 **Question.** The joined take reads as ~3 s clips morphing into each other: clips generated independently never agree
