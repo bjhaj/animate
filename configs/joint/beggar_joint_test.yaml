@@ -1,0 +1,33 @@
+# Joint generation test (Dec 14): the walk as ONE generation, denoised in overlapping context windows, instead of
+# independent 5 s clips joined by VACE (which morph at every join). Same recipe as clip 24: the original photo,
+# explore mode (Lightx2v 4 steps, cfg 1), S1000 x0.25 + L750 x1.0 on the low-noise expert, the artist's prompt.
+# Questions: does it stay the same man for 20-40 s? Do the window boundaries show? Is the closed loop seamless?
+#   sbatch slurm/joint.sbatch --spec configs/joint/beggar_joint_test.yaml --probe    (first: which nodes exist)
+#   sbatch slurm/joint.sbatch --spec configs/joint/beggar_joint_test.yaml
+# Context settings below assume ComfyUI's WanContextWindowsManual (lengths in pixel frames). The runner checks every
+# key against the server's node first and stops, listing the real inputs, if one doesn't exist.
+name: beggar_joint_test
+image: /scratch/bjhaj/animate/sweep_inputs/IMG_3429.jpg
+width: 480
+height: 832
+seed: 1
+lora: {name: wan22_lo_r32/wan22_lo_r32-step00001000.safetensors, strength: 0.25}
+lora2: {name: wan22_L_ink_r16/wan22_L_ink_r16-step00000750.safetensors, strength: 1.0}
+context:                    # shared by all variants (each can override)
+  context_length: 81        # one window = one normal clip (5 s)
+  context_overlap: 32       # frames shared by neighbouring windows (about 40%)
+decode:                     # tiled decode: long videos don't fit in one VAE pass
+  temporal_size: 64
+  temporal_overlap: 8
+variants:
+  - {id: straight_20s, frames: 321}                                 # 20 s, a single take
+  - {id: loop_20s, frames: 321, context: {closed_loop: true}}       # 20 s, last window wraps onto the first
+  - {id: straight_40s, frames: 641}                                 # 40 s: where does identity start to wander?
+prompt: >-
+  baazink style, black ink drawing on white paper. A hunched old beggar shuffles slowly toward the left of the
+  frame, leaning on his walking stick with each step. He holds a small bowl out steadily in front of him in his
+  right hand. His head stays turned toward the left, looking ahead in the direction he walks with weary, hopeful
+  eyes, with only a couple of brief, slight glances back toward the right before turning forward again. His body
+  sways with his uneven, limping steps, the cane planting and lifting in rhythm. His shadow on the ground moves
+  with him. Shadows on his face shift as he turns his head. Lines shift as he moves. Locked-off shot, no zoom, no
+  pan. Slow, labored, melancholic motion.

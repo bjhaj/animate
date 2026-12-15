@@ -3,6 +3,23 @@
 One entry per experiment: question, setup, job IDs, where the outputs are, the artist's assessment, decision.
 (Sprint plan §0.1 item 6.) Newest first.
 
+## 2026-12-14 · Joint generation test (queued)
+
+**Question.** The joined take reads as ~3 s clips morphing into each other: clips generated independently never agree
+(pose, every hatch mark), so every join morphs, whatever the joiner. Can the walk be ONE generation instead?
+
+**Setup.** `src/animate/infer/joint.py`, `configs/joint/beggar_joint_test.yaml`, `slurm/joint.sbatch`. The clip-24
+recipe (photo, explore mode, S1000 x0.25 + L750 x1.0), with ComfyUI's context-window node on both experts: overlapping
+81-frame windows (32 shared), fused at every sampling step; tiled VAE decode. Variants: 20 s straight, 20 s closed
+loop (last window wraps onto the first), 40 s straight. The runner probes the server's node inputs first.
+
+**Why the 33-generated VACE take doesn't count against this.** Artist (Dec 14): the 33-frame take is worse than 25,
+"highly morphing and the faces constantly move and phase", although its scores look as good or better (largest step
+1.36-1.87 vs 1.61-1.89). The current metrics don't see morphing; a flow-residual / face-stability measure is needed.
+
+**Look for.** Same man across 20-40 s (timeline strips), no seams at window boundaries, a seamless loop, motion that
+doesn't stall.
+
 ## 2026-12-10 (evening) · VACE joins of the 9 clip-24-recipe clips
 
 **Setup.** Wan 2.2 Fun VACE A14B, fp8 (`slurm/download_vace.sh`), core ComfyUI graph `wan22_vace_join.api.json`
